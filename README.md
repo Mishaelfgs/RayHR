@@ -28,6 +28,7 @@ in control of every sensitive decision.
 | Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |
 | Termination through a high-risk approval: on approval, employment ends, sign-in is revoked and future leave is cancelled | ✅ tested |
 | Leave: types, public holidays, pro-rated balances, adjustments, requests routed to the line manager with live working-day preview, cancellation | ✅ tested; attendance tracking still planned |
+| Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing and AI screening are planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
 
 ## Repository layout
@@ -122,7 +123,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 58 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave
+cd backend && uv run pytest                  # 67 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, recruitment
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```

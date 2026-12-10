@@ -91,6 +91,25 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 - **Visibility.** Employees see their own leave. Line managers see their direct reports'
   leave. `leave.read_all` sees everyone's.
 
+## Recruitment guardrails (Phase 3)
+- **No vacancy without approval.** A requisition (`REQ-0001`, numbered per organisation
+  under a row lock) creates a `recruitment_requisition` approval. A decision handler
+  marks it approved or rejected in the same transaction. Only then can HR open a vacancy.
+- **Pipeline as a state machine.** `services/recruitment.py` defines the allowed moves
+  (applied → screening → interview → offer, with reject/withdraw from any open stage).
+  Every move and note is an append-only `application_events` row. A rejection needs a
+  reason, and reopening a closed application needs a note.
+- **People decide.** Moves, rejections, requisitions and hires are refused for any
+  non-user actor (agents, workflows, system), so future AI can't reject or hire.
+  Hiring needs `recruitment.hire` (HR manager, org admin), which HR officers do not have.
+- **Hire is one transaction.** It creates the employee (status onboarding, department,
+  position and manager from the requisition), marks the application hired, and fills
+  the requisition and closes the vacancy at headcount. Other candidates are never
+  auto-rejected: someone closes each one with a reason.
+- **Scope.** `recruitment.manage` sees everything. Requesters and hiring managers see
+  their own requisitions and vacancies, and can add notes, but candidate records are
+  HR-only.
+
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
 identity is snapshotted (id plus label) instead of foreign-keyed, so records never need

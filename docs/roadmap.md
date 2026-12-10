@@ -16,8 +16,9 @@
 - ✅ **Leave:** types, holidays, pro-rated balances, adjustments, requests with
   manager routing, preview and cancellation.
 - ⏳ **Attendance:** clock-in records and absence reporting.
-- ⏳ **Recruitment:** requisition → approval → vacancy → candidate pipeline. AI may
-  summarise or rank but never rejects or hires.
+- ✅ **Recruitment:** requisition → approval → vacancy → candidate pipeline → hire,
+  which creates the employee record. AI screening (Phase 5) may summarise but never
+  rejects or hires. Job-board publishing and interview scheduling are later work.
 - ⏳ **Performance:** cycles, goals, reviews. Final ratings stay human.
 - ⏳ **Learning** and **Documents** (secure storage, templates).
 

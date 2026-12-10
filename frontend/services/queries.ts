@@ -27,6 +27,16 @@ import type {
   Page,
   Position,
   SearchHit,
+  Application,
+  ApplicationEvent,
+  ApplicationStage,
+  Candidate,
+  CandidateDetail,
+  CandidateInput,
+  RecruitmentSummary,
+  Requisition,
+  RequisitionInput,
+  Vacancy,
 } from "@/types/api";
 
 export const keys = {
@@ -358,5 +368,156 @@ export function useAddAdjustment() {
     mutationFn: (body: { employee_id: string; leave_type_id: string; year: number; days: number; reason: string }) =>
       api.post<LeaveAdjustment>("/leave/adjustments", body),
     onSuccess: () => invalidateLeave(qc),
+  });
+}
+
+// ---- Recruitment ---------------------------------------------------------------------
+
+export const useRecruitmentSummary = (enabled = true) =>
+  useQuery({ queryKey: ["recruitment", "summary"], queryFn: () => api.get<RecruitmentSummary>("/recruitment/summary"), enabled });
+
+export const useRequisitions = (params: { status?: string; page?: number }, enabled = true) =>
+  useQuery({
+    queryKey: ["recruitment", "requisitions", params],
+    queryFn: () => api.get<Page<Requisition>>("/recruitment/requisitions", { ...params, page_size: 25 }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useVacancies = (status?: string, enabled = true) =>
+  useQuery({
+    queryKey: ["recruitment", "vacancies", status ?? "all"],
+    queryFn: () => api.get<Vacancy[]>("/recruitment/vacancies", { status }),
+    enabled,
+  });
+
+export const useVacancy = (id: string) =>
+  useQuery({ queryKey: ["recruitment", "vacancy", id], queryFn: () => api.get<Vacancy>(`/recruitment/vacancies/${id}`), enabled: !!id });
+
+export const useApplications = (vacancyId: string) =>
+  useQuery({
+    queryKey: ["recruitment", "applications", vacancyId],
+    queryFn: () => api.get<Application[]>(`/recruitment/vacancies/${vacancyId}/applications`),
+    enabled: !!vacancyId,
+  });
+
+export const useApplication = (id: string | null) =>
+  useQuery({
+    queryKey: ["recruitment", "application", id],
+    queryFn: () => api.get<Application>(`/recruitment/applications/${id}`),
+    enabled: !!id,
+  });
+
+export const useApplicationEvents = (id: string | null) =>
+  useQuery({
+    queryKey: ["recruitment", "application", id, "events"],
+    queryFn: () => api.get<ApplicationEvent[]>(`/recruitment/applications/${id}/events`),
+    enabled: !!id,
+  });
+
+export const useCandidates = (q: string, page: number, enabled = true) =>
+  useQuery({
+    queryKey: ["recruitment", "candidates", q, page],
+    queryFn: () => api.get<Page<Candidate>>("/recruitment/candidates", { q: q || undefined, page, page_size: 25 }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useCandidate = (id: string | null) =>
+  useQuery({
+    queryKey: ["recruitment", "candidate", id],
+    queryFn: () => api.get<CandidateDetail>(`/recruitment/candidates/${id}`),
+    enabled: !!id,
+  });
+
+function invalidateRecruitment(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["recruitment"] });
+  qc.invalidateQueries({ queryKey: ["approvals"] });
+  qc.invalidateQueries({ queryKey: keys.dashboard });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export function useCreateRequisition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RequisitionInput) => api.post<Requisition>("/recruitment/requisitions", body),
+    onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+export function useCancelRequisition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; reason: string }) =>
+      api.post<Requisition>(`/recruitment/requisitions/${v.id}/cancel`, { reason: v.reason }),
+    onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+export function useSaveVacancy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id?: string; requisition_id?: string; title?: string | null; description?: string;
+      requirements?: string | null; location?: string | null; closes_on?: string | null }) =>
+      id ? api.patch<Vacancy>(`/recruitment/vacancies/${id}`, body) : api.post<Vacancy>("/recruitment/vacancies", body),
+    onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+export function useVacancyStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; action: "open" | "close" }) =>
+      api.post<Vacancy>(`/recruitment/vacancies/${v.id}/status`, { action: v.action }),
+    onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+export function useAddApplication(vacancyId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { candidate_id?: string; candidate?: CandidateInput; note?: string | null }) =>
+      api.post<Application>(`/recruitment/vacancies/${vacancyId}/applications`, body),
+    onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+export function useMoveApplication() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; to_stage: ApplicationStage; note?: string | null }) =>
+      api.post<Application>(`/recruitment/applications/${v.id}/move`, { to_stage: v.to_stage, note: v.note || null }),
+    onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+export function useAddApplicationNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; note: string }) => api.post(`/recruitment/applications/${v.id}/notes`, { note: v.note }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["recruitment", "application"] }),
+  });
+}
+
+export function useHire() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; employee_number: string; work_email: string; hire_date: string;
+      job_title?: string | null; note?: string | null }) =>
+      api.post<Application>(`/recruitment/applications/${id}/hire`, body),
+    onSuccess: () => {
+      invalidateRecruitment(qc);
+      qc.invalidateQueries({ queryKey: ["employees"] });
+      qc.invalidateQueries({ queryKey: keys.positions });
+    },
+  });
+}
+
+export function useSaveCandidate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: Partial<CandidateInput> & { id?: string }) =>
+      id ? api.patch<Candidate>(`/recruitment/candidates/${id}`, body) : api.post<Candidate>("/recruitment/candidates", body),
+    onSuccess: () => invalidateRecruitment(qc),
   });
 }
