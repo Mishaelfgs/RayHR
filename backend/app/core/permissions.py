@@ -12,11 +12,15 @@ PERMISSIONS: dict[str, str] = {
     "employees.read": "View the employee directory (non-sensitive fields)",
     "employees.read_sensitive": "View sensitive personal data (DOB, personal contact details)",
     "employees.write": "Create and update employee records",
+    "employees.terminate": "Request termination of employment (decided via approval)",
     "departments.read": "View departments and positions",
     "departments.write": "Create and update departments and positions",
     "approvals.read": "View approval requests",
     "approvals.decide": "Approve or reject standard approval requests",
     "approvals.decide_sensitive": "Approve or reject high-risk approval requests",
+    "leave.request": "Request leave for yourself",
+    "leave.read_all": "View leave requests and balances for every employee",
+    "leave.manage": "Manage leave types, holidays and adjustments; request leave for others",
     "audit.read": "View the audit trail and activity feed",
     "analytics.read": "View workforce analytics and the Command Centre",
     "agents.use": "Issue instructions to RayHR agents",
@@ -42,8 +46,9 @@ ROLE_TEMPLATES: dict[str, dict] = {
         "description": "Runs day-to-day HR administration.",
         "permissions": {
             "organisation.read", "employees.read", "employees.read_sensitive", "employees.write",
-            "departments.read", "approvals.read", "approvals.decide", "audit.read",
-            "analytics.read", "agents.use",
+            "employees.terminate", "departments.read", "approvals.read", "approvals.decide",
+            "audit.read", "analytics.read", "agents.use", "leave.request", "leave.read_all",
+            "leave.manage",
         },
     },
     "line_manager": {
@@ -51,13 +56,14 @@ ROLE_TEMPLATES: dict[str, dict] = {
         "description": "Manages a team and decides team-level approvals.",
         "permissions": {
             "organisation.read", "employees.read", "departments.read", "approvals.read",
-            "approvals.decide", "analytics.read", "agents.use",
+            "approvals.decide", "analytics.read", "agents.use", "leave.request",
         },
     },
     "employee": {
         "name": "Employee",
         "description": "Self-service access.",
-        "permissions": {"organisation.read", "employees.read", "departments.read"},
+        "permissions": {"organisation.read", "employees.read", "departments.read",
+                        "leave.request"},
     },
 }
 

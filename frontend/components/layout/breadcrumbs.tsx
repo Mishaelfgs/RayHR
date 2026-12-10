@@ -6,12 +6,15 @@ import { ChevronRight } from "lucide-react";
 
 import { findNavItem } from "@/lib/navigation";
 
+/** Labels for static sub-pages; anything else under a module is a record ("Details"). */
+const SUB_PAGES: Record<string, string> = { "/people/organisation": "Organisation" };
+
 export function Breadcrumbs({ trail }: { trail?: string }) {
   const pathname = usePathname();
   const item = findNavItem(pathname);
   const crumbs: { label: string; href?: string }[] = [{ label: "RayHR", href: "/command-centre" }];
   if (item) crumbs.push({ label: item.title, href: pathname === item.href ? undefined : item.href });
-  if (item && pathname !== item.href) crumbs.push({ label: trail ?? "Details" });
+  if (item && pathname !== item.href) crumbs.push({ label: trail ?? SUB_PAGES[pathname] ?? "Details" });
 
   return (
     <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-sm md:flex">

@@ -13,8 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
-from app.models import Department, Employee, Position
-from app.models.enums import EmploymentStatus
+from app.models import Department, Employee, EmployeeEvent, Position
+from app.models.enums import EmployeeEventType, EmploymentStatus
 from app.schemas.people import DepartmentCreate, EmployeeCreate
 from app.services import audit
 from app.services.audit import Actor
@@ -26,6 +26,11 @@ def _employee_query(org_id: uuid.UUID) -> Select:
     return select(Employee).where(Employee.organisation_id == org_id)
 
 
+def like_escape(term: str) -> str:
+    """Escapes LIKE wildcards so user input is matched literally."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def list_employees(
     db: Session, org_id: uuid.UUID, *, q: str | None = None,
     department_id: uuid.UUID | None = None, status: EmploymentStatus | None = None,
@@ -33,16 +38,12 @@ def list_employees(
     page: int = 1, page_size: int = 25,
 ) -> tuple[list[Employee], int]:
     stmt = _employee_query(org_id)
-    if q:
-        like = f"%{q.strip().lower()}%"
-        stmt = stmt.where(or_(
-            func.lower(Employee.first_name).like(like),
-            func.lower(Employee.last_name).like(like),
-            func.lower(Employee.preferred_name).like(like),
-            func.lower(Employee.work_email).like(like),
-            func.lower(Employee.employee_number).like(like),
-            func.lower(Employee.job_title).like(like),
-        ))
+    # Every word must match some field, so "Elena Okafor" or "okafor engineer" both work.
+    for term in (q or "").lower().split()[:6]:
+        like = f"%{like_escape(term)}%"
+        stmt = stmt.where(or_(*(func.lower(col).like(like, escape="\\") for col in (
+            Employee.first_name, Employee.last_name, Employee.preferred_name,
+            Employee.work_email, Employee.employee_number, Employee.job_title))))
     if department_id:
         stmt = stmt.where(Employee.department_id == department_id)
     if status:
@@ -84,6 +85,10 @@ def create_employee(db: Session, actor: Actor, data: EmployeeCreate) -> Employee
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError("An employee with this number or work email already exists") from exc
+    db.add(EmployeeEvent(organisation_id=org_id, employee_id=emp.id,
+                         event_type=EmployeeEventType.HIRED, effective_date=emp.hire_date,
+                         summary=f"Hired as {emp.job_title}", changes={},
+                         recorded_by_label=actor.label))
     audit.record(db, actor, action="employee.created", category="people",
                  entity_type="employee", entity_id=emp.id,
                  summary=f"Registered employee {emp.full_name} ({emp.employee_number})",

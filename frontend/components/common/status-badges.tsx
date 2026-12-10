@@ -39,3 +39,7 @@ export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
     </Badge>
   );
 }
+
+export function LeaveStatusBadge({ status }: { status: "pending" | "approved" | "rejected" | "cancelled" }) {
+  return <ApprovalStatusBadge status={status} />;
+}

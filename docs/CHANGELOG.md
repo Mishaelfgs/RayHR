@@ -2,6 +2,50 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.2.0] - 2026-12-10 - Phase 3 (part 1): People Management and Leave
+
+### Added
+- **Employee lifecycle:** `PATCH /employees/{id}` with field-level diff, effective dates
+  and an `employee_events` history (`GET /employees/{id}/history`). Sensitive changes
+  need `employees.read_sensitive` and are redacted in the audit trail. Manager loops are
+  rejected. Terminated records are read-only.
+- **Termination via approval:** `POST /employees/{id}/termination` creates a high-risk
+  approval. When it is approved, the record is closed, the linked account is deactivated
+  and its sessions revoked, and leave after the last day is cancelled.
+- **Emergency contacts** (sensitive), **direct reports**, **department updates** with
+  cycle checks, and **positions** (`/positions`) with filled counts.
+- **Leave:** leave types, public holidays, adjustments, balances, request preview,
+  submission, cancellation (`/leave/*`). All maths is deterministic backend code.
+  Requests go to the line manager's account, with an HR fallback.
+- **Approvals:** assignee routing, decision handlers that apply outcomes in the same
+  transaction, cancellation of a pending approval.
+- **Permissions:** `employees.terminate`, `leave.request`, `leave.read_all`, `leave.manage`
+  (granted to the system role templates by migration `0002`).
+- **Migration `0002`:** new tables with RLS. Existing employees get backfilled "hired"
+  and "terminated" history events.
+- **Frontend:**
+  - Add/edit employee dialog, showing only changed fields.
+  - Termination request dialog with typed confirmation.
+  - Profile tabs for leave and history.
+  - Emergency contacts.
+  - Organisation page (departments and positions).
+  - Leave & Attendance page: balances, request dialog with live server preview, my, team
+    and all requests, approve/reject/cancel, public holidays, and HR settings (types,
+    holidays, adjustments).
+  - Approval Centre shows the assignee.
+- **Fixtures:** leave types, England & Wales bank holidays 2026–27, accounts linked to
+  employees, sample requests. Re-running the loader adds only what is missing.
+- **Tests:** 21 new (58 total) covering lifecycle, termination, contacts, positions, leave
+  calculations, routing, escalation, scope, cancellation, adjustments and tenant
+  isolation.
+
+### Changed
+- Directory and global search match every word across fields (so a full name works),
+  and LIKE wildcards in queries are escaped.
+- Dates from the API (`YYYY-MM-DD`) are formatted as local calendar dates in the UI, so
+  they no longer shift by a day west of UTC.
+- Capabilities: People is fully live; Leave is live, with attendance still planned.
+
 ## [0.1.0] - 2026-12-10 - Phase 1: Foundation (+ Command Centre)
 
 ### Added

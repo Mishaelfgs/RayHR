@@ -1,24 +1,26 @@
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, OrganisationScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models._types import str_enum
-from app.models.enums import EmploymentStatus, EmploymentType
+from app.models.enums import EmployeeEventType, EmploymentStatus, EmploymentType
 
 
 class Department(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
@@ -116,3 +118,42 @@ class Employee(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Bas
     @property
     def full_name(self) -> str:
         return f"{self.preferred_name or self.first_name} {self.last_name}"
+
+
+class EmployeeEvent(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
+    """Employment history: one row per lifecycle or structural change to an employee."""
+
+    __tablename__ = "employee_events"
+    __table_args__ = (
+        Index("ix_employee_events_employee_effective", "employee_id", "effective_date"),
+    )
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[EmployeeEventType] = mapped_column(
+        str_enum(EmployeeEventType, "employee_event_type"), nullable=False
+    )
+    effective_date: Mapped[date] = mapped_column(Date, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    changes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    recorded_by_label: Mapped[str] = mapped_column(String(200), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EmergencyContact(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
+    """Sensitive personal data: readable/writable only with employees.read_sensitive."""
+
+    __tablename__ = "emergency_contacts"
+
+    employee_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    relationship: Mapped[str] = mapped_column(String(80), nullable=False)
+    phone: Mapped[str] = mapped_column(String(40), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(320))
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

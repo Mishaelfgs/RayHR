@@ -23,6 +23,7 @@ class ApprovalRead(ORMModel):
     required_permission: str
     requested_by_type: ActorType
     requested_by: UserRef | None
+    assignee: UserRef | None
     subject_type: str | None
     subject_id: uuid.UUID | None
     payload: dict[str, Any]

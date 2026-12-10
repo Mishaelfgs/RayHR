@@ -3,27 +3,32 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Lock, Mail, MapPin } from "lucide-react";
+import { ArrowLeft, Lock, Mail, MapPin, MoreHorizontal, Pencil, ShieldAlert } from "lucide-react";
 
 import { EmptyState, ErrorState } from "@/components/common/states";
 import { EmploymentStatusBadge } from "@/components/common/status-badges";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
+import { can } from "@/lib/permissions";
 import { cn, formatDate, humanize } from "@/lib/utils";
-import { useEmployee } from "@/services/queries";
+import { useEmployee, useMe } from "@/services/queries";
+import { EmployeeFormDialog } from "./employee-form";
+import { DirectReports, EmergencyContacts, EmployeeLeave, HistoryTimeline } from "./profile-sections";
+import { TerminationDialog } from "./termination-dialog";
 import type { EmployeeDetail } from "@/types/api";
 
 const TABS = [
   { key: "overview", label: "Overview" },
   { key: "personal", label: "Personal" },
   { key: "employment", label: "Employment" },
+  { key: "leave", label: "Leave" },
+  { key: "history", label: "History" },
   { key: "documents", label: "Documents", phase: 3 },
-  { key: "leave", label: "Leave history", phase: 3 },
   { key: "performance", label: "Performance", phase: 3 },
-  { key: "activity", label: "Activity", phase: 3 },
 ] as const;
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -42,7 +47,10 @@ export function EmployeeProfileRoute() {
 
 export function EmployeeProfile({ id }: { id: string }) {
   const { data: e, isLoading, error, refetch } = useEmployee(id);
+  const { data: me } = useMe();
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("overview");
+  const [editOpen, setEditOpen] = useState(false);
+  const [termOpen, setTermOpen] = useState(false);
 
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-32 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div>;
   if (error) {
@@ -54,6 +62,13 @@ export function EmployeeProfile({ id }: { id: string }) {
   }
   if (!e) return null;
   const active = TABS.find((t) => t.key === tab)!;
+  const terminated = e.employment_status === "terminated";
+  const canEdit = can(me, "employees.write") && !terminated;
+  const canTerminate = can(me, "employees.terminate") && !terminated;
+  const isSelf = me?.employee_id === e.id;
+  // Leave is visible to the employee, their manager chain (backend-scoped) and HR.
+  const canSeeLeave = isSelf || can(me, "leave.read_all") || e.manager?.id === me?.employee_id;
+  const visibleTabs = TABS.filter((t) => t.key !== "leave" || canSeeLeave);
 
   return (
     <div className="space-y-4">
@@ -73,12 +88,34 @@ export function EmployeeProfile({ id }: { id: string }) {
               <span>{e.employee_number}</span>
             </p>
           </div>
+          {(canEdit || canTerminate) && (
+            <div className="flex gap-2">
+              {canEdit && <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}><Pencil /> Edit</Button>}
+              {canTerminate && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="icon-sm" aria-label="More actions"><MoreHorizontal /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem className="text-destructive" onSelect={() => setTermOpen(true)}>
+                      <ShieldAlert /> Request termination…
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          )}
         </div>
+        {terminated && (
+          <p className="text-muted-foreground bg-muted/60 mt-4 rounded-md px-3 py-2 text-xs">
+            Employment ended{e.termination_date ? ` on ${formatDate(e.termination_date)}` : ""}. This record is read-only.
+          </p>
+        )}
       </Card>
 
       <div className="border-b" role="tablist">
         <div className="-mb-px flex gap-1 overflow-x-auto">
-          {TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
                     className={cn("border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors",
                       tab === t.key ? "border-primary text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent")}>
@@ -94,15 +131,22 @@ export function EmployeeProfile({ id }: { id: string }) {
           {"phase" in active ? (
             <EmptyState icon={Lock} title={`${active.label} arrives with its module`}
                         description={`This tab will show real ${active.label.toLowerCase()} records once the module is delivered in Phase ${active.phase}.`} />
-          ) : tab === "personal" ? <Personal e={e} /> : tab === "employment" ? <Employment e={e} /> : <Overview e={e} />}
+          ) : tab === "personal" ? <Personal e={e} canEdit={canEdit} />
+            : tab === "employment" ? <Employment e={e} />
+            : tab === "leave" ? <EmployeeLeave employeeId={e.id} />
+            : tab === "history" ? <HistoryTimeline employeeId={e.id} />
+            : <Overview e={e} />}
         </CardContent>
       </Card>
+      {canEdit && <EmployeeFormDialog open={editOpen} onOpenChange={setEditOpen} employee={e} />}
+      {canTerminate && <TerminationDialog employee={e} open={termOpen} onOpenChange={setTermOpen} />}
     </div>
   );
 }
 
 function Overview({ e }: { e: EmployeeDetail }) {
   return (
+    <div className="space-y-6">
     <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       <Field label="Job title" value={e.job_title} />
       <Field label="Department" value={e.department?.name} />
@@ -111,15 +155,21 @@ function Overview({ e }: { e: EmployeeDetail }) {
       <Field label="Employment type" value={humanize(e.employment_type)} />
       <Field label="Location" value={e.work_location} />
     </dl>
+      <div>
+        <h3 className="mb-3 text-sm font-semibold">Direct reports</h3>
+        <DirectReports employeeId={e.id} />
+      </div>
+    </div>
   );
 }
 
-function Personal({ e }: { e: EmployeeDetail }) {
+function Personal({ e, canEdit }: { e: EmployeeDetail; canEdit: boolean }) {
   if (!("date_of_birth" in e)) {
     return <EmptyState icon={Lock} title="Restricted personal information"
                        description="Personal contact details and date of birth are visible only to roles with the employees.read_sensitive permission." />;
   }
   return (
+    <>
     <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       <Field label="Legal name" value={`${e.first_name} ${e.last_name}`} />
       <Field label="Preferred name" value={e.preferred_name} />
@@ -127,6 +177,8 @@ function Personal({ e }: { e: EmployeeDetail }) {
       <Field label="Personal email" value={e.personal_email} />
       <Field label="Phone" value={e.phone} />
     </dl>
+      <div className="mt-8 border-t pt-6"><EmergencyContacts employeeId={e.id} canEdit={canEdit} /></div>
+    </>
   );
 }
 

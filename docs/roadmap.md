@@ -4,16 +4,22 @@
 |---|---|---|
 | 1 Foundation | Monorepo, backend, frontend, Postgres, auth, RBAC, tenant isolation, app shell, navigation | ✅ Done |
 | 2 Command Centre | Overview KPIs, approval centre, activity feed, AI command interface, workforce charts | ✅ Done on live data. Agent and automation panels show "not enabled" until Phases 4–5 |
-| 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ⏳ Directory and profile done; editing and other modules next |
+| 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ⏳ People Management and Leave done; recruitment, performance, learning and documents next |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | Planned |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | Planned |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | Planned |
 
-## Suggested next steps (Phase 3)
-1. Employee create/edit forms with audited field-level change history (`employee_changes`) and
-   approval routing for sensitive fields.
-2. Department and position management UI.
-3. Leave module: `LeaveType`, `LeaveBalance` and `LeaveRequest` with a deterministic accrual
-   engine and approval routing.
-4. Recruitment: requisition → approval → vacancy → candidate pipeline.
+## Phase 3 progress
+- ✅ **People Management:** create and edit with change history, emergency contacts,
+  direct reports, departments and positions, approval-gated termination.
+- ✅ **Leave:** types, holidays, pro-rated balances, adjustments, requests with
+  manager routing, preview and cancellation.
+- ⏳ **Attendance:** clock-in records and absence reporting.
+- ⏳ **Recruitment:** requisition → approval → vacancy → candidate pipeline. AI may
+  summarise or rank but never rejects or hires.
+- ⏳ **Performance:** cycles, goals, reviews. Final ratings stay human.
+- ⏳ **Learning** and **Documents** (secure storage, templates).
+
+Deferred to Phase 4 (needs the scheduler): future-dated terminations, leave accrual
+schedules and carry-over automation.

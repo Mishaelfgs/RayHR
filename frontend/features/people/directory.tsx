@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Building2, ChevronLeft, ChevronRight, Search, UserPlus, Users } from "lucide-react";
 
 import { EmptyState, ErrorState, PageHeader, RestrictedState } from "@/components/common/states";
 import { EmploymentStatusBadge } from "@/components/common/status-badges";
@@ -17,6 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { can } from "@/lib/permissions";
 import { formatDate, humanize } from "@/lib/utils";
 import { type EmployeeQuery, useDepartments, useEmployees, useMe } from "@/services/queries";
+import { EmployeeFormDialog } from "./employee-form";
 
 const STATUSES = ["active", "onboarding", "on_leave", "suspended", "terminated"];
 const PAGE_SIZE = 20;
@@ -40,6 +41,7 @@ export function PeopleDirectory() {
   }, [q]);
 
   const allowed = can(me, "employees.read");
+  const [adding, setAdding] = useState(false);
   const list = useEmployees({ ...query, q: debouncedQ || undefined });
   const departments = useDepartments();
   const data = list.data;
@@ -56,7 +58,14 @@ export function PeopleDirectory() {
       <PageHeader
         title="People"
         description={data ? `${data.total.toLocaleString()} employee record${data.total === 1 ? "" : "s"} match your filters` : "Employee directory"}
+        actions={<>
+          {can(me, "departments.read") && (
+            <Button asChild variant="outline"><Link href="/people/organisation"><Building2 /> Organisation</Link></Button>
+          )}
+          {can(me, "employees.write") && <Button onClick={() => setAdding(true)}><UserPlus /> Add employee</Button>}
+        </>}
       />
+      {can(me, "employees.write") && <EmployeeFormDialog open={adding} onOpenChange={setAdding} />}
       <Card>
         <div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center">
           <div className="relative flex-1">

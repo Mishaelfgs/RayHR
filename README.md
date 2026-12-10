@@ -7,7 +7,8 @@ deterministic workflow automation and (from Phase 5) supervised AI agents. Autom
 the execution foundation and the agents are the reasoning layer on top of it. People stay
 in control of every sensitive decision.
 
-> **Status: Phase 1 (Foundation) complete, with the Command Centre live on real data.**
+> **Status: Phase 1 (Foundation) and the Command Centre are complete. Phase 3 is in progress:
+> People Management and Leave are live.**
 > Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
 > never sample data. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -24,6 +25,9 @@ in control of every sensitive decision.
 | Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |
 | AI command interface | ✅ wired to `/agents/commands`, which **honestly reports that AI is not enabled** until Phase 5 |
 | People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
+| Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |
+| Termination through a high-risk approval: on approval, employment ends, sign-in is revoked and future leave is cancelled | ✅ tested |
+| Leave: types, public holidays, pro-rated balances, adjustments, requests routed to the line manager with live working-day preview, cancellation | ✅ tested; attendance tracking still planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
 
 ## Repository layout
@@ -106,16 +110,19 @@ The fixture loader creates two organisations flagged as fixtures. The UI shows a
 | `admin@` | Organisation Administrator |
 | `hr.manager@` | HR Manager (can decide high-risk approvals) |
 | `hr.officer@` | HR Officer (sees sensitive employee fields) |
-| `manager@` | Line Manager |
-| `employee@` | Employee (self-service only) |
+| `manager@` | Line Manager (Engineering head; approves `employee@`'s leave) |
+| `employee@` | Employee (self-service only; has sample leave requests) |
 
 `admin@contoso.test` belongs to a second tenant, so you can check isolation by hand.
+Each Northwind account is linked to an employee record so leave
+self-service works. The loader also adds leave types and England & Wales bank holidays
+for 2026–27. Running it again on an existing database only adds what is missing.
 The password is `RayHR-dev-2026!` unless `RAYHR_SEED_PASSWORD` is set. The loader
 refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 37 tests: auth, RBAC, tenant isolation (API + RLS), approvals, audit, dashboard
+cd backend && uv run pytest                  # 58 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```

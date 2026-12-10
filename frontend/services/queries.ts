@@ -10,10 +10,22 @@ import type {
   CurrentUser,
   DashboardSummary,
   Department,
+  EmergencyContact,
+  EmergencyContactInput,
   EmployeeDetail,
+  EmployeeEvent,
   EmployeeSummary,
+  EmployeeWrite,
+  Holiday,
+  LeaveAdjustment,
+  LeaveBalance,
+  LeavePreview,
+  LeaveRequest,
+  LeaveRequestInput,
+  LeaveType,
   Notification,
   Page,
+  Position,
   SearchHit,
 } from "@/types/api";
 
@@ -27,6 +39,15 @@ export const keys = {
   employees: (params: object) => ["employees", params] as const,
   employee: (id: string) => ["employee", id] as const,
   departments: ["departments"] as const,
+  positions: ["positions"] as const,
+  history: (id: string) => ["employee", id, "history"] as const,
+  reports: (id: string) => ["employee", id, "reports"] as const,
+  contacts: (id: string) => ["employee", id, "contacts"] as const,
+  leaveTypes: (all: boolean) => ["leave", "types", all] as const,
+  holidays: (year: number) => ["leave", "holidays", year] as const,
+  balances: (employeeId: string | undefined, year: number) => ["leave", "balances", employeeId ?? "me", year] as const,
+  leaveRequests: (params: object) => ["leave", "requests", params] as const,
+  adjustments: (employeeId: string, year: number) => ["leave", "adjustments", employeeId, year] as const,
   search: (q: string) => ["search", q] as const,
 };
 
@@ -73,7 +94,7 @@ export const useEmployees = (params: EmployeeQuery) =>
   });
 
 export const useEmployee = (id: string) =>
-  useQuery({ queryKey: keys.employee(id), queryFn: () => api.get<EmployeeDetail>(`/employees/${id}`) });
+  useQuery({ queryKey: keys.employee(id), queryFn: () => api.get<EmployeeDetail>(`/employees/${id}`), enabled: !!id });
 
 export const useDepartments = () =>
   useQuery({ queryKey: keys.departments, queryFn: () => api.get<Department[]>("/departments") });
@@ -95,6 +116,10 @@ export function useDecideApproval() {
       qc.invalidateQueries({ queryKey: ["approvals"] });
       qc.invalidateQueries({ queryKey: keys.dashboard });
       qc.invalidateQueries({ queryKey: keys.activity });
+      // Decisions apply their effect (leave status, termination) in the same transaction.
+      qc.invalidateQueries({ queryKey: ["leave"] });
+      qc.invalidateQueries({ queryKey: ["employee"] });
+      qc.invalidateQueries({ queryKey: ["employees"] });
     },
   });
 }
@@ -113,5 +138,225 @@ export function useLogout() {
     // Full page load on purpose: discards every cached query from the old session.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     onSettled: () => window.location.assign("/login"),
+  });
+}
+
+// ---- People management -------------------------------------------------------------
+
+export const useEmployeeHistory = (id: string, enabled = true) =>
+  useQuery({ queryKey: keys.history(id), queryFn: () => api.get<EmployeeEvent[]>(`/employees/${id}/history`), enabled });
+
+export const useDirectReports = (id: string) =>
+  useQuery({
+    queryKey: keys.reports(id),
+    queryFn: () => api.get<EmployeeSummary[]>(`/employees/${id}/reports`),
+    enabled: !!id,
+  });
+
+export const useEmergencyContacts = (id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.contacts(id),
+    queryFn: () => api.get<EmergencyContact[]>(`/employees/${id}/emergency-contacts`),
+    enabled,
+  });
+
+export const usePositions = (enabled = true) =>
+  useQuery({ queryKey: keys.positions, queryFn: () => api.get<Position[]>("/positions"), enabled });
+
+/** Invalidates everything derived from employee records. */
+function invalidatePeople(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["employees"] });
+  qc.invalidateQueries({ queryKey: ["employee"] });
+  qc.invalidateQueries({ queryKey: keys.departments });
+  qc.invalidateQueries({ queryKey: keys.positions });
+  qc.invalidateQueries({ queryKey: keys.dashboard });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export function useCreateEmployee() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: EmployeeWrite) => api.post<EmployeeDetail>("/employees", body),
+    onSuccess: () => invalidatePeople(qc),
+  });
+}
+
+export function useUpdateEmployee(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: EmployeeWrite) => api.patch<EmployeeDetail>(`/employees/${id}`, body),
+    onSuccess: () => invalidatePeople(qc),
+  });
+}
+
+export function useRequestTermination(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { termination_date: string; reason: string }) =>
+      api.post<Approval>(`/employees/${id}/termination`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.history(id) });
+      qc.invalidateQueries({ queryKey: ["approvals"] });
+      qc.invalidateQueries({ queryKey: keys.dashboard });
+      qc.invalidateQueries({ queryKey: keys.activity });
+    },
+  });
+}
+
+export function useSaveEmergencyContact(employeeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: EmergencyContactInput & { id?: string }) =>
+      id
+        ? api.put<EmergencyContact>(`/employees/${employeeId}/emergency-contacts/${id}`, body)
+        : api.post<EmergencyContact>(`/employees/${employeeId}/emergency-contacts`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.contacts(employeeId) }),
+  });
+}
+
+export function useDeleteEmergencyContact(employeeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/employees/${employeeId}/emergency-contacts/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.contacts(employeeId) }),
+  });
+}
+
+export function useSaveDepartment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id?: string; name?: string; code?: string; description?: string | null;
+      parent_id?: string | null; head_employee_id?: string | null; is_active?: boolean }) =>
+      id ? api.patch<Department>(`/departments/${id}`, body) : api.post<Department>("/departments", body),
+    onSuccess: () => invalidatePeople(qc),
+  });
+}
+
+export function useSavePosition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id?: string; title?: string; code?: string; department_id?: string | null;
+      grade?: string | null; budgeted_headcount?: number; is_active?: boolean }) =>
+      id ? api.patch<Position>(`/positions/${id}`, body) : api.post<Position>("/positions", body),
+    onSuccess: () => invalidatePeople(qc),
+  });
+}
+
+// ---- Leave ---------------------------------------------------------------------------
+
+export const useLeaveTypes = (includeInactive = false) =>
+  useQuery({
+    queryKey: keys.leaveTypes(includeInactive),
+    queryFn: () => api.get<LeaveType[]>("/leave/types", { include_inactive: includeInactive || undefined }),
+  });
+
+export const useHolidays = (year: number) =>
+  useQuery({ queryKey: keys.holidays(year), queryFn: () => api.get<Holiday[]>("/leave/holidays", { year }) });
+
+export const useLeaveBalances = (employeeId: string | undefined, year: number, enabled = true) =>
+  useQuery({
+    queryKey: keys.balances(employeeId, year),
+    queryFn: () => api.get<LeaveBalance[]>("/leave/balances", { employee_id: employeeId, year }),
+    enabled,
+    retry: false,
+  });
+
+export interface LeaveRequestQuery {
+  status?: string;
+  employee_id?: string;
+  year?: number;
+  page?: number;
+  page_size?: number;
+}
+
+export const useLeaveRequests = (params: LeaveRequestQuery, enabled = true) =>
+  useQuery({
+    queryKey: keys.leaveRequests(params),
+    queryFn: () => api.get<Page<LeaveRequest>>("/leave/requests", { ...params }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useLeaveAdjustments = (employeeId: string, year: number, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.adjustments(employeeId, year),
+    queryFn: () => api.get<LeaveAdjustment[]>("/leave/adjustments", { employee_id: employeeId, year }),
+    enabled,
+  });
+
+/** Server-side preview: working days, balance impact and approver. Saves nothing. */
+export const useLeavePreview = (input: LeaveRequestInput | null) =>
+  useQuery({
+    queryKey: ["leave", "preview", input],
+    queryFn: () => api.post<LeavePreview>("/leave/requests/preview", input),
+    enabled: !!input,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+function invalidateLeave(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["leave"] });
+  qc.invalidateQueries({ queryKey: ["approvals"] });
+  qc.invalidateQueries({ queryKey: keys.dashboard });
+  qc.invalidateQueries({ queryKey: keys.activity });
+  qc.invalidateQueries({ queryKey: keys.notifications });
+}
+
+export function useSubmitLeave() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LeaveRequestInput) => api.post<LeaveRequest>("/leave/requests", body),
+    onSuccess: () => invalidateLeave(qc),
+  });
+}
+
+export function useCancelLeave() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<LeaveRequest>(`/leave/requests/${id}/cancel`),
+    onSuccess: () => invalidateLeave(qc),
+  });
+}
+
+export function useDecideLeave() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { approvalId: string; decision: "approve" | "reject"; note?: string }) =>
+      api.post<Approval>(`/approvals/${v.approvalId}/decision`, { decision: v.decision, note: v.note || null }),
+    onSuccess: () => invalidateLeave(qc),
+  });
+}
+
+export function useSaveLeaveType() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: Partial<LeaveType> & { id?: string }) =>
+      id ? api.patch<LeaveType>(`/leave/types/${id}`, body) : api.post<LeaveType>("/leave/types", body),
+    onSuccess: () => invalidateLeave(qc),
+  });
+}
+
+export function useAddHoliday() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { holiday_date: string; name: string }) => api.post<Holiday>("/leave/holidays", body),
+    onSuccess: () => invalidateLeave(qc),
+  });
+}
+
+export function useDeleteHoliday() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/leave/holidays/${id}`),
+    onSuccess: () => invalidateLeave(qc),
+  });
+}
+
+export function useAddAdjustment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { employee_id: string; leave_type_id: string; year: number; days: number; reason: string }) =>
+      api.post<LeaveAdjustment>("/leave/adjustments", body),
+    onSuccess: () => invalidateLeave(qc),
   });
 }
