@@ -1,0 +1,54 @@
+# Local development stack. Copy .env.example to .env first.
+#   docker compose up -d db            # database only (run backend/frontend natively)
+#   docker compose up --build          # everything
+#   docker compose run --rm backend python -m app.database.fixtures   # dev fixtures
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+      RAYHR_DB_USER: ${RAYHR_DB_USER:-rayhr}
+      RAYHR_DB_PASSWORD: ${RAYHR_DB_PASSWORD:?set in .env}
+      RAYHR_DB_NAME: ${RAYHR_DB_NAME:-rayhr}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - rayhr-pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${RAYHR_DB_NAME:-rayhr}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    environment:
+      RAYHR_ENVIRONMENT: ${RAYHR_ENVIRONMENT:-development}
+      RAYHR_DATABASE_URL: postgresql+psycopg://${RAYHR_DB_USER:-rayhr}:${RAYHR_DB_PASSWORD}@db:5432/${RAYHR_DB_NAME:-rayhr}
+      RAYHR_JWT_SECRET: ${RAYHR_JWT_SECRET:?set in .env}
+      RAYHR_AUTH_COOKIE_SECURE: ${RAYHR_AUTH_COOKIE_SECURE:-false}
+      RAYHR_OPENAI_API_KEY: ${RAYHR_OPENAI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/frontend.Dockerfile
+      args:
+        RAYHR_API_URL: http://backend:8000
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  rayhr-pgdata:

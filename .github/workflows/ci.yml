@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          # The CI database user is a non-superuser so RLS tests are meaningful.
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Create non-superuser test role
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE ROLE rayhr LOGIN PASSWORD 'rayhr' NOSUPERUSER NOBYPASSRLS;"
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_test OWNER rayhr;"
+      - run: uv sync --frozen
+      - run: uv run ruff check app tests migrations
+      - run: uv run pytest
+        env:
+          RAYHR_TEST_DATABASE_URL: postgresql+psycopg://rayhr:rayhr@localhost:5432/rayhr_test
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
