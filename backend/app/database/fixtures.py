@@ -299,6 +299,87 @@ def seed_people_and_leave(db, org: Organisation) -> bool:
     return True
 
 
+CANDIDATES = [
+    # first, last, source, stage, note
+    ("Ifeoma", "Chukwu", "referral", "offer", "Excellent pairing session; references checked."),
+    ("Tomas", "Lindqvist", "job_board", "interview", "Panel interview booked."),
+    ("Mei", "Chen", "careers_site", "interview", None),
+    ("Bayo", "Adewale", "agency", "screening", None),
+    ("Sara", "Haddad", "careers_site", "screening", None),
+    ("Jack", "Morrison", "job_board", "applied", None),
+    ("Lucia", "Ferreira", "direct", "applied", None),
+    ("Pavel", "Horak", "job_board", "rejected",
+     "Strong candidate, but the role needs production Postgres experience."),
+]
+
+
+def seed_recruitment(db, org: Organisation) -> bool:
+    """Recruitment fixtures: an approved requisition with an open vacancy and candidates at
+    every stage, plus one requisition awaiting approval. Idempotent."""
+    from app.models import JobRequisition
+    from app.schemas.recruitment import (
+        ApplicationCreate,
+        CandidateCreate,
+        RequisitionCreate,
+        StageMove,
+        VacancyCreate,
+    )
+    from app.services import recruitment
+
+    if db.scalar(select(JobRequisition.id).where(JobRequisition.organisation_id == org.id)
+                 .limit(1)):
+        return False
+    users = {u.email.split("@")[0]: u for u in
+             db.scalars(select(User).where(User.organisation_id == org.id))}
+    mgr, hr_mgr, hr_off = users.get("manager"), users.get("hr.manager"), users.get("hr.officer")
+    if not (mgr and hr_mgr and hr_off):
+        return False
+    db.info["org_id"] = org.id
+
+    def actor(u: User) -> Actor:
+        return Actor(ActorType.USER, u.id, u.full_name, org.id)
+
+    manage = frozenset({"recruitment.manage", "recruitment.request"})
+    eng = db.scalar(select(Department).where(Department.organisation_id == org.id,
+                                             Department.code == "ENG"))
+    swe = db.scalar(select(Position).where(Position.organisation_id == org.id,
+                                           Position.code == "ENG-02"))
+    req = recruitment.create_requisition(db, actor(mgr), RequisitionCreate(
+        title="Software Engineer", department_id=eng.id if eng else None,
+        position_id=swe.id if swe else None, headcount=2, location="London / hybrid",
+        justification="Two open Software Engineer seats after last quarter's leavers; "
+                      "the platform roadmap needs them filled by spring.",
+        salary_min=55000, salary_max=72000))
+    decide(db, actor(hr_mgr), frozenset({"approvals.decide"}), req.approval_id, "approve",
+           "Within the approved headcount plan.")
+    vac = recruitment.create_vacancy(db, actor(hr_off), manage, VacancyCreate(
+        requisition_id=req.id,
+        description="Join the platform team building RayHR's core services: APIs, data "
+                    "pipelines and the reliability work behind them.",
+        requirements="Python and SQL in production; comfortable owning services end to end."))
+    recruitment.change_vacancy_status(db, actor(hr_off), manage, vac.id, "open")
+    path = ["screening", "interview", "offer"]
+    for first, last, source, stage, note in CANDIDATES:
+        app = recruitment.add_application(db, actor(hr_off), manage, vac.id, ApplicationCreate(
+            candidate=CandidateCreate(first_name=first, last_name=last,
+                                      email=f"{first}.{last}@example.com".lower(),
+                                      source=source, location="London")))
+        steps = (path[:path.index(stage) + 1] if stage in path
+                 else ["screening", "rejected"] if stage == "rejected" else [])
+        for i, step in enumerate(steps):
+            last_step = i == len(steps) - 1
+            recruitment.move_application(db, actor(hr_off), manage, app.id, StageMove(
+                to_stage=step, note=note if last_step else None))
+        if stage == "interview" and first == "Tomas":
+            recruitment.add_note(db, actor(mgr), frozenset({"recruitment.request"}), app.id,
+                                 "First interview: clear communicator, solid on testing.")
+    recruitment.create_requisition(db, actor(mgr), RequisitionCreate(
+        title="QA Engineer", department_id=eng.id if eng else None, headcount=1,
+        justification="Release cadence has doubled; we need dedicated test automation.",
+        salary_min=45000, salary_max=55000))
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
@@ -309,7 +390,8 @@ def main() -> None:
             for org in db.scalars(select(Organisation).where(
                     Organisation.slug.in_(["northwind", "contoso"]))).all():
                 added = seed_people_and_leave(db, org) or added
-            print("Added leave fixtures to the existing development data." if added
+                added = seed_recruitment(db, org) or added
+            print("Added missing fixtures to the existing development data." if added
                   else "Fixtures already present; nothing to do.")
             return
         rng = random.Random(20261210)
@@ -330,6 +412,7 @@ def main() -> None:
         for org in db.scalars(select(Organisation).where(
                 Organisation.slug.in_(["northwind", "contoso"]))).all():
             seed_people_and_leave(db, org)
+            seed_recruitment(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"

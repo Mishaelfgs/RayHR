@@ -21,6 +21,9 @@ PERMISSIONS: dict[str, str] = {
     "leave.request": "Request leave for yourself",
     "leave.read_all": "View leave requests and balances for every employee",
     "leave.manage": "Manage leave types, holidays and adjustments; request leave for others",
+    "recruitment.request": "Raise job requisitions and follow the hiring for your own roles",
+    "recruitment.manage": "Run recruitment: vacancies, candidates and the application pipeline",
+    "recruitment.hire": "Make final hiring decisions and convert a hire into an employee record",
     "audit.read": "View the audit trail and activity feed",
     "analytics.read": "View workforce analytics and the Command Centre",
     "agents.use": "Issue instructions to RayHR agents",
@@ -48,7 +51,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
             "organisation.read", "employees.read", "employees.read_sensitive", "employees.write",
             "employees.terminate", "departments.read", "approvals.read", "approvals.decide",
             "audit.read", "analytics.read", "agents.use", "leave.request", "leave.read_all",
-            "leave.manage",
+            "leave.manage", "recruitment.request", "recruitment.manage",
         },
     },
     "line_manager": {
@@ -57,6 +60,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
         "permissions": {
             "organisation.read", "employees.read", "departments.read", "approvals.read",
             "approvals.decide", "analytics.read", "agents.use", "leave.request",
+            "recruitment.request",
         },
     },
     "employee": {

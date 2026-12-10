@@ -104,3 +104,15 @@ def require(*permissions: str) -> Callable[..., Principal]:
         return principal
 
     return dependency
+
+
+def require_any(*permissions: str) -> Callable[..., Principal]:
+    """Dependency factory: the caller must hold at least one of the listed permissions."""
+
+    def dependency(principal: Principal = Depends(get_principal)) -> Principal:
+        if not any(principal.can(p) for p in permissions):
+            raise HTTPException(status.HTTP_403_FORBIDDEN,
+                                detail=f"Missing permission: one of {', '.join(permissions)}")
+        return principal
+
+    return dependency

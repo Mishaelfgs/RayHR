@@ -61,3 +61,37 @@ class LeaveRequestStatus(enum.StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
     CANCELLED = "cancelled"
+
+
+class RequisitionStatus(enum.StrEnum):
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    FILLED = "filled"
+
+
+class VacancyStatus(enum.StrEnum):
+    DRAFT = "draft"
+    OPEN = "open"
+    CLOSED = "closed"
+
+
+class ApplicationStage(enum.StrEnum):
+    APPLIED = "applied"
+    SCREENING = "screening"
+    INTERVIEW = "interview"
+    OFFER = "offer"
+    HIRED = "hired"
+    REJECTED = "rejected"
+    WITHDRAWN = "withdrawn"
+
+
+class CandidateSource(enum.StrEnum):
+    CAREERS_SITE = "careers_site"
+    JOB_BOARD = "job_board"
+    REFERRAL = "referral"
+    AGENCY = "agency"
+    DIRECT = "direct"
+    INTERNAL = "internal"
+    OTHER = "other"
