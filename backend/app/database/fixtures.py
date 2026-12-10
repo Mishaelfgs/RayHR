@@ -380,6 +380,68 @@ def seed_recruitment(db, org: Organisation) -> bool:
     return True
 
 
+def seed_performance(db, org: Organisation) -> bool:
+    """Performance fixtures: an active year-end cycle, goals with check-ins, and reviews at
+    different stages for the engineering manager's team. Idempotent."""
+    from app.models import PerformanceCycle
+    from app.schemas.performance import (
+        CheckInCreate,
+        CycleCreate,
+        GoalCreate,
+        ManagerAssessmentInput,
+        SelfAssessmentInput,
+    )
+    from app.services import performance
+
+    if db.scalar(select(PerformanceCycle.id).where(PerformanceCycle.organisation_id == org.id)
+                 .limit(1)):
+        return False
+    users = {u.email.split("@")[0]: u for u in
+             db.scalars(select(User).where(User.organisation_id == org.id))}
+    hr, mgr, emp = users.get("hr.manager"), users.get("manager"), users.get("employee")
+    if not (hr and mgr and emp and mgr.employee_id and emp.employee_id):
+        return False
+    db.info["org_id"] = org.id
+
+    def actor(u: User) -> Actor:
+        return Actor(ActorType.USER, u.id, u.full_name, org.id)
+
+    hr_perms = frozenset({"performance.manage", "performance.participate"})
+    me_perms = frozenset({"performance.participate"})
+    year = date.today().year
+    cycle = performance.create_cycle(db, actor(hr), CycleCreate(
+        name=f"{year} year-end review", starts_on=date(year, 1, 1), ends_on=date(year, 12, 31),
+        self_review_due=date(year, 12, 19), manager_review_due=date(year + 1, 1, 16)))
+    performance.activate_cycle(db, actor(hr), hr_perms, cycle.id)
+
+    goals = [
+        (emp, emp, "Ship the self-service payslip download", 60, "on_track",
+         "API done; UI in review."),
+        (emp, emp, "Cut p95 API latency below 300 ms", 30, "at_risk",
+         "Blocked on the database upgrade."),
+        (emp, mgr, "Mentor a new joiner through their first quarter", 100, "completed",
+         "Great feedback from the joiner."),
+    ]
+    for owner, author, title, progress, status, note in goals:
+        g = performance.create_goal(db, actor(author), me_perms, GoalCreate(
+            employee_id=owner.employee_id, cycle_id=cycle.id, title=title,
+            due_date=date(year, 12, 31)))
+        performance.check_in(db, actor(owner), me_perms, g.id, CheckInCreate(
+            progress=progress, status=status, note=note))
+
+    reviews, _ = performance.list_reviews(db, actor(mgr), me_perms, scope="team",
+                                          cycle_id=cycle.id)
+    mine = next((r for r in reviews if r.employee_id == emp.employee_id), None)
+    if mine:
+        performance.save_self(db, actor(emp), me_perms, mine.id, SelfAssessmentInput(
+            text="Delivered the payslip API and mentored a new joiner. Latency work slipped "
+                 "behind the database upgrade; I want to finish it early next year.",
+            self_rating=4, submit=True))
+        performance.save_manager(db, actor(mgr), me_perms, mine.id, ManagerAssessmentInput(
+            text="Draft: strong delivery on payslips; agree latency was outside their control."))
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
@@ -391,6 +453,7 @@ def main() -> None:
                     Organisation.slug.in_(["northwind", "contoso"]))).all():
                 added = seed_people_and_leave(db, org) or added
                 added = seed_recruitment(db, org) or added
+                added = seed_performance(db, org) or added
             print("Added missing fixtures to the existing development data." if added
                   else "Fixtures already present; nothing to do.")
             return
@@ -413,6 +476,7 @@ def main() -> None:
                 Organisation.slug.in_(["northwind", "contoso"]))).all():
             seed_people_and_leave(db, org)
             seed_recruitment(db, org)
+            seed_performance(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"

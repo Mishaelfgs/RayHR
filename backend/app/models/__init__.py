@@ -6,6 +6,13 @@ from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHol
 from app.models.notification import Notification
 from app.models.organisation import Organisation
 from app.models.people import Department, EmergencyContact, Employee, EmployeeEvent, Position
+from app.models.performance import (
+    Goal,
+    GoalCheckIn,
+    PerformanceCycle,
+    PerformanceReview,
+    ReviewEvent,
+)
 from app.models.recruitment import (
     Application,
     ApplicationEvent,
@@ -15,6 +22,11 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "Goal",
+    "GoalCheckIn",
+    "PerformanceCycle",
+    "PerformanceReview",
+    "ReviewEvent",
     "Application",
     "ApplicationEvent",
     "Candidate",

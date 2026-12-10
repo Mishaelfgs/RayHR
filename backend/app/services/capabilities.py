@@ -45,7 +45,9 @@ _MODULES = [
     ("leave", "Leave & Attendance", "live", 3,
      "Leave types, balances, requests with manager approval, holidays and adjustments are live; "
      "attendance tracking is planned."),
-    ("performance", "Performance Management", "planned", 3, "Cycles, goals and reviews."),
+    ("performance", "Performance Management", "live", 3,
+     "Review cycles, goals with check-ins, and self and manager reviews with human ratings. "
+     "Calibration and 360 feedback are planned."),
     ("learning", "Learning & Development", "planned", 3, "Programmes, courses and skills."),
     ("documents", "Documents", "planned", 3, "Secure storage, templates and generation."),
     ("automation", "Automation Studio", "planned", 4,
