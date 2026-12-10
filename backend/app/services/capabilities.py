@@ -43,8 +43,8 @@ _MODULES = [
      "Approved requisitions, vacancies, candidates and a staged pipeline; hires create "
      "employee records. Job-board publishing and AI screening are planned."),
     ("leave", "Leave & Attendance", "live", 3,
-     "Leave types, balances, requests with manager approval, holidays and adjustments are live; "
-     "attendance tracking is planned."),
+     "Leave types, balances, requests with manager approval, holidays and adjustments; "
+     "clock in and out, timesheets, approved corrections and absence reports."),
     ("performance", "Performance Management", "live", 3,
      "Review cycles, goals with check-ins, and self and manager reviews with human ratings. "
      "Calibration and 360 feedback are planned."),

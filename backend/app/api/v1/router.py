@@ -1,6 +1,15 @@
 from fastapi import APIRouter
 
-from app.api.v1 import auth, governance, leave, people, performance, recruitment, system
+from app.api.v1 import (
+    attendance,
+    auth,
+    governance,
+    leave,
+    people,
+    performance,
+    recruitment,
+    system,
+)
 
 api_router = APIRouter()
 api_router.include_router(system.router)
@@ -11,6 +20,7 @@ api_router.include_router(people.positions_router)
 api_router.include_router(leave.router)
 api_router.include_router(recruitment.router)
 api_router.include_router(performance.router)
+api_router.include_router(attendance.router)
 api_router.include_router(governance.approvals_router)
 api_router.include_router(governance.activity_router)
 api_router.include_router(governance.notifications_router)
