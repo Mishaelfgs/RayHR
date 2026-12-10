@@ -13,7 +13,7 @@ Refuses to run when RAYHR_ENVIRONMENT=production.
 import os
 import random
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -442,6 +442,75 @@ def seed_performance(db, org: Organisation) -> bool:
     return True
 
 
+def seed_attendance(db, org: Organisation) -> bool:
+    """Attendance fixtures: tracking from two weeks ago, generated clock records for every
+    active employee on working days (skipping leave, holidays and a few random days, which
+    then show as absences), and one pending correction from employee@. Idempotent."""
+    from zoneinfo import ZoneInfo
+
+    from app.models import AttendanceRecord, LeaveRequest
+    from app.models.enums import AttendanceSource, LeaveRequestStatus
+    from app.schemas.attendance import AttendanceSettings, CorrectionCreate
+    from app.services import attendance
+
+    if db.scalar(select(AttendanceRecord.id).where(AttendanceRecord.organisation_id == org.id)
+                 .limit(1)):
+        return False
+    users = {u.email.split("@")[0]: u for u in
+             db.scalars(select(User).where(User.organisation_id == org.id))}
+    hr, emp_user = users.get("hr.manager"), users.get("employee")
+    if not (hr and emp_user and emp_user.employee_id):
+        return False
+    db.info["org_id"] = org.id
+
+    def actor(u: User) -> Actor:
+        return Actor(ActorType.USER, u.id, u.full_name, org.id)
+
+    tz = ZoneInfo(org.timezone or "UTC")
+    today = datetime.now(tz).date()
+    start = today - timedelta(days=14)
+    attendance.update_settings(db, actor(hr), AttendanceSettings(tracking_from=start))
+    holidays = set(db.scalars(select(PublicHoliday.holiday_date).where(
+        PublicHoliday.organisation_id == org.id)))
+    on_leave = set()
+    for req in db.scalars(select(LeaveRequest).where(
+            LeaveRequest.organisation_id == org.id,
+            LeaveRequest.status == LeaveRequestStatus.APPROVED,
+            LeaveRequest.end_date >= start, LeaveRequest.start_date < today)):
+        d = req.start_date
+        while d <= req.end_date:
+            on_leave.add((req.employee_id, d))
+            d += timedelta(days=1)
+    rng = random.Random(f"attendance-{org.slug}")
+    gap_day = next(d for d in (today - timedelta(days=i) for i in range(3, 10))
+                   if d.weekday() < 5 and d not in holidays
+                   and (emp_user.employee_id, d) not in on_leave)
+    staff = db.scalars(select(Employee).where(
+        Employee.organisation_id == org.id,
+        Employee.employment_status == EmploymentStatus.ACTIVE)).all()
+    for e in staff:
+        d = start
+        while d < today:
+            skip = (d.weekday() >= 5 or d in holidays or (e.id, d) in on_leave
+                    or d < e.hire_date or (e.id == emp_user.employee_id and d == gap_day)
+                    or rng.random() < 0.03)
+            if not skip:
+                t_in = datetime(d.year, d.month, d.day, 8, rng.choice([0, 15, 30, 45]), tzinfo=tz)
+                t_out = t_in + timedelta(hours=8, minutes=rng.choice([0, 15, 30, 45, 60]))
+                db.add(AttendanceRecord(organisation_id=org.id, employee_id=e.id, work_date=d,
+                                        clock_in=t_in, clock_out=t_out,
+                                        break_minutes=rng.choice([30, 45, 60]),
+                                        source=AttendanceSource.CLOCK))
+            d += timedelta(days=1)
+    db.commit()
+    g = gap_day
+    attendance.request_correction(db, actor(emp_user), CorrectionCreate(
+        clock_in=datetime(g.year, g.month, g.day, 9, 0, tzinfo=tz),
+        clock_out=datetime(g.year, g.month, g.day, 17, 30, tzinfo=tz), break_minutes=45,
+        reason="Worked at the client site all day and forgot to clock in."))
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
@@ -454,6 +523,7 @@ def main() -> None:
                 added = seed_people_and_leave(db, org) or added
                 added = seed_recruitment(db, org) or added
                 added = seed_performance(db, org) or added
+                added = seed_attendance(db, org) or added
             print("Added missing fixtures to the existing development data." if added
                   else "Fixtures already present; nothing to do.")
             return
@@ -477,6 +547,7 @@ def main() -> None:
             seed_people_and_leave(db, org)
             seed_recruitment(db, org)
             seed_performance(db, org)
+            seed_attendance(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"

@@ -116,3 +116,16 @@ class ReviewStatus(enum.StrEnum):
     MANAGER_ASSESSMENT = "manager_assessment"
     AWAITING_ACKNOWLEDGEMENT = "awaiting_acknowledgement"
     COMPLETED = "completed"
+
+
+class AttendanceSource(enum.StrEnum):
+    CLOCK = "clock"            # clocked in and out by the employee
+    MANUAL = "manual"          # entered or edited by HR, with a reason
+    CORRECTION = "correction"  # changed through an approved correction request
+
+
+class CorrectionStatus(enum.StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"

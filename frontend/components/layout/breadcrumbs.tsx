@@ -7,7 +7,7 @@ import { ChevronRight } from "lucide-react";
 import { findNavItem } from "@/lib/navigation";
 
 /** Labels for static sub-pages; anything else under a module is a record ("Details"). */
-const SUB_PAGES: Record<string, string> = { "/people/organisation": "Organisation" };
+const SUB_PAGES: Record<string, string> = { "/people/organisation": "Organisation", "/leave/attendance": "Attendance" };
 
 export function Breadcrumbs({ trail }: { trail?: string }) {
   const pathname = usePathname();

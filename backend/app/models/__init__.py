@@ -1,5 +1,6 @@
 """ORM models. Importing this package registers every table on ``Base.metadata``."""
 
+from app.models.attendance import AttendanceCorrection, AttendanceRecord
 from app.models.governance import Approval, AuditEvent
 from app.models.identity import Permission, Role, User, role_permissions, user_roles
 from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHoliday
@@ -22,6 +23,8 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "AttendanceCorrection",
+    "AttendanceRecord",
     "Goal",
     "GoalCheckIn",
     "PerformanceCycle",
