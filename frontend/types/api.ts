@@ -434,3 +434,108 @@ export interface RecruitmentSummary {
   offers_out: number;
   hires_this_year: number;
 }
+
+// ---- Performance ---------------------------------------------------------------------------
+
+export type CycleStatus = "draft" | "active" | "closed";
+export type GoalStatus = "not_started" | "on_track" | "at_risk" | "completed" | "cancelled";
+export type ReviewStatus = "self_assessment" | "manager_assessment" | "awaiting_acknowledgement" | "completed";
+
+export interface PersonRef { id: string; full_name: string; job_title: string }
+
+export interface CycleMini { id: string; name: string; status: CycleStatus; starts_on: string; ends_on: string }
+
+export interface PerformanceCycle extends CycleMini {
+  self_review_due: string | null;
+  manager_review_due: string | null;
+  activated_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  reviews_total: number;
+  by_status: Record<ReviewStatus, number>;
+  ratings: Record<"1" | "2" | "3" | "4" | "5", number> | null;
+}
+
+export interface CycleInput {
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  self_review_due: string | null;
+  manager_review_due: string | null;
+}
+
+export interface Review {
+  id: string;
+  cycle: CycleMini;
+  employee: PersonRef;
+  reviewer: PersonRef | null;
+  status: ReviewStatus;
+  self_assessment: string | null;
+  self_rating: number | null;
+  self_submitted_at: string | null;
+  manager_assessment: string | null;
+  rating: number | null;
+  manager_submitted_at: string | null;
+  employee_comment: string | null;
+  acknowledged_at: string | null;
+  created_at: string;
+  updated_at: string;
+  viewer: "employee" | "reviewer" | "hr";
+  can_edit_self: boolean;
+  can_edit_manager: boolean;
+  can_acknowledge: boolean;
+  can_reopen: boolean;
+  can_skip_self: boolean;
+  can_reassign: boolean;
+}
+
+export interface ReviewEvent {
+  id: string;
+  kind: string;
+  from_status: string | null;
+  to_status: string | null;
+  note: string | null;
+  recorded_by_label: string;
+  recorded_at: string;
+}
+
+export interface Goal {
+  id: string;
+  employee: PersonRef;
+  cycle: CycleMini | null;
+  title: string;
+  description: string | null;
+  due_date: string | null;
+  status: GoalStatus;
+  progress: number;
+  created_at: string;
+  updated_at: string;
+  can_edit: boolean;
+}
+
+export interface GoalInput {
+  employee_id?: string | null;
+  cycle_id: string | null;
+  title: string;
+  description: string | null;
+  due_date: string | null;
+}
+
+export interface CheckIn {
+  id: string;
+  progress: number;
+  status: GoalStatus;
+  note: string | null;
+  recorded_by_label: string;
+  recorded_at: string;
+}
+
+export interface PerformanceSummary {
+  active_cycle: CycleMini | null;
+  my_review: { id: string; status: ReviewStatus; cycle_name: string } | null;
+  reviews_to_write: number;
+  reviews_to_acknowledge: number;
+  open_goals: number;
+  team_open_goals: number;
+  goals_at_risk: number;
+}

@@ -4,6 +4,15 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  CheckIn,
+  CycleInput,
+  Goal,
+  GoalInput,
+  GoalStatus,
+  PerformanceCycle,
+  PerformanceSummary,
+  Review,
+  ReviewEvent,
   Approval,
   AuditEvent,
   Capabilities,
@@ -519,5 +528,124 @@ export function useSaveCandidate() {
     mutationFn: ({ id, ...body }: Partial<CandidateInput> & { id?: string }) =>
       id ? api.patch<Candidate>(`/recruitment/candidates/${id}`, body) : api.post<Candidate>("/recruitment/candidates", body),
     onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+// ---- Performance ---------------------------------------------------------------------------
+
+function invalidatePerformance(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["performance"] });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export const usePerformanceSummary = (enabled = true) =>
+  useQuery({ queryKey: ["performance", "summary"], queryFn: () => api.get<PerformanceSummary>("/performance/summary"), enabled });
+
+export const useCycles = (enabled = true) =>
+  useQuery({ queryKey: ["performance", "cycles"], queryFn: () => api.get<PerformanceCycle[]>("/performance/cycles"), enabled });
+
+export const useReviews = (params: { scope: "mine" | "team" | "all"; cycle_id?: string; status?: string; page?: number }, enabled = true) =>
+  useQuery({
+    queryKey: ["performance", "reviews", params],
+    queryFn: () => api.get<Page<Review>>("/performance/reviews", { ...params, page_size: 50 }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useReview = (id: string) =>
+  useQuery({ queryKey: ["performance", "review", id], queryFn: () => api.get<Review>(`/performance/reviews/${id}`), enabled: !!id });
+
+export const useReviewEvents = (id: string) =>
+  useQuery({ queryKey: ["performance", "review", id, "events"], queryFn: () => api.get<ReviewEvent[]>(`/performance/reviews/${id}/events`), enabled: !!id });
+
+export const useGoals = (params: { mine?: boolean; employee_id?: string; cycle_id?: string; status?: GoalStatus }, enabled = true) =>
+  useQuery({
+    queryKey: ["performance", "goals", params],
+    queryFn: () => api.get<Goal[]>("/performance/goals", params),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useGoalCheckIns = (id: string | null) =>
+  useQuery({ queryKey: ["performance", "goal", id, "check-ins"], queryFn: () => api.get<CheckIn[]>(`/performance/goals/${id}/check-ins`), enabled: !!id });
+
+export function useSaveCycle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: Partial<CycleInput> & { id?: string }) =>
+      id ? api.patch<PerformanceCycle>(`/performance/cycles/${id}`, body) : api.post<PerformanceCycle>("/performance/cycles", body),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useCycleAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "activate" | "sync" | "close" }) =>
+      api.post<{ created: number; cycle: PerformanceCycle } | PerformanceCycle>(`/performance/cycles/${id}/${action}`),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useSaveSelfAssessment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; text: string | null; self_rating: number | null; submit: boolean }) =>
+      api.put<Review>(`/performance/reviews/${id}/self`, body),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useSaveManagerAssessment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; text: string | null; rating: number | null; submit: boolean }) =>
+      api.put<Review>(`/performance/reviews/${id}/manager`, body),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useAcknowledgeReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, comment }: { id: string; comment: string | null }) =>
+      api.post<Review>(`/performance/reviews/${id}/acknowledge`, { comment }),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useReviewIntervention() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, note }: { id: string; action: "reopen" | "skip-self"; note: string }) =>
+      api.post<Review>(`/performance/reviews/${id}/${action}`, { note }),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useReassignReviewer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reviewer_id, note }: { id: string; reviewer_id: string; note: string | null }) =>
+      api.post<Review>(`/performance/reviews/${id}/reviewer`, { reviewer_id, note }),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useSaveGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: Partial<GoalInput> & { id?: string }) =>
+      id ? api.patch<Goal>(`/performance/goals/${id}`, body) : api.post<Goal>("/performance/goals", body),
+    onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+export function useGoalCheckIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; progress: number; status: GoalStatus; note: string | null }) =>
+      api.post<Goal>(`/performance/goals/${id}/check-ins`, body),
+    onSuccess: () => invalidatePerformance(qc),
   });
 }

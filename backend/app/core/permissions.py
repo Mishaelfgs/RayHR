@@ -24,6 +24,8 @@ PERMISSIONS: dict[str, str] = {
     "recruitment.request": "Raise job requisitions and follow the hiring for your own roles",
     "recruitment.manage": "Run recruitment: vacancies, candidates and the application pipeline",
     "recruitment.hire": "Make final hiring decisions and convert a hire into an employee record",
+    "performance.participate": "Take part in performance reviews and keep your own goals",
+    "performance.manage": "Run performance cycles and oversee every review and goal",
     "audit.read": "View the audit trail and activity feed",
     "analytics.read": "View workforce analytics and the Command Centre",
     "agents.use": "Issue instructions to RayHR agents",
@@ -52,6 +54,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
             "employees.terminate", "departments.read", "approvals.read", "approvals.decide",
             "audit.read", "analytics.read", "agents.use", "leave.request", "leave.read_all",
             "leave.manage", "recruitment.request", "recruitment.manage",
+            "performance.participate", "performance.manage",
         },
     },
     "line_manager": {
@@ -60,14 +63,14 @@ ROLE_TEMPLATES: dict[str, dict] = {
         "permissions": {
             "organisation.read", "employees.read", "departments.read", "approvals.read",
             "approvals.decide", "analytics.read", "agents.use", "leave.request",
-            "recruitment.request",
+            "recruitment.request", "performance.participate",
         },
     },
     "employee": {
         "name": "Employee",
         "description": "Self-service access.",
         "permissions": {"organisation.read", "employees.read", "departments.read",
-                        "leave.request"},
+                        "leave.request", "performance.participate"},
     },
 }
 

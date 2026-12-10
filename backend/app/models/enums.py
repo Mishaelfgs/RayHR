@@ -95,3 +95,24 @@ class CandidateSource(enum.StrEnum):
     DIRECT = "direct"
     INTERNAL = "internal"
     OTHER = "other"
+
+
+class CycleStatus(enum.StrEnum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    CLOSED = "closed"
+
+
+class GoalStatus(enum.StrEnum):
+    NOT_STARTED = "not_started"
+    ON_TRACK = "on_track"
+    AT_RISK = "at_risk"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class ReviewStatus(enum.StrEnum):
+    SELF_ASSESSMENT = "self_assessment"
+    MANAGER_ASSESSMENT = "manager_assessment"
+    AWAITING_ACKNOWLEDGEMENT = "awaiting_acknowledgement"
+    COMPLETED = "completed"

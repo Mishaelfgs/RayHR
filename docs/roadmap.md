@@ -19,7 +19,9 @@
 - ✅ **Recruitment:** requisition → approval → vacancy → candidate pipeline → hire,
   which creates the employee record. AI screening (Phase 5) may summarise but never
   rejects or hires. Job-board publishing and interview scheduling are later work.
-- ⏳ **Performance:** cycles, goals, reviews. Final ratings stay human.
+- ✅ **Performance:** review cycles, goals with check-ins, and self → manager →
+  acknowledgement reviews. Ratings are human-only. Calibration, 360 feedback and
+  configurable review forms are later work.
 - ⏳ **Learning** and **Documents** (secure storage, templates).
 
 Deferred to Phase 4 (needs the scheduler): future-dated terminations, leave accrual

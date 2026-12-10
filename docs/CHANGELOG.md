@@ -2,6 +2,24 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.4.0] - 2026-12-10 - Phase 3 (part 3): Performance
+
+### Added
+- **Review cycles** (`/performance/cycles`): draft, active and closed, with self and
+  manager deadlines. Starting a cycle creates a review for each eligible employee with
+  their line manager as reviewer; "Add new joiners" picks up people who became eligible.
+- **Reviews** (`/performance/reviews`): self-assessment with an optional self-rating,
+  manager review with a 1–5 rating, then employee acknowledgement with a comment. HR can
+  skip a self-assessment, reopen a review or change the reviewer, with a reason.
+- **Goals** (`/performance/goals`): set for yourself, your direct reports or (HR) anyone;
+  linked to a cycle; progress through check-ins with history.
+- **Permissions:** `performance.participate` (everyone) and `performance.manage` (HR),
+  in migration `0004`, which also adds RLS on the new tables.
+- **Frontend:** Performance page (summary, goals, reviews, HR cycle management with
+  progress and rating distribution) and a review page with the full flow and history.
+- **Dev fixtures:** an active year-end cycle, goals with check-ins, and a review waiting
+  for the manager.
+
 ## [0.3.0] - 2026-12-10 - Phase 3 (part 2): Recruitment
 
 ### Added
