@@ -6,8 +6,20 @@ from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHol
 from app.models.notification import Notification
 from app.models.organisation import Organisation
 from app.models.people import Department, EmergencyContact, Employee, EmployeeEvent, Position
+from app.models.recruitment import (
+    Application,
+    ApplicationEvent,
+    Candidate,
+    JobRequisition,
+    Vacancy,
+)
 
 __all__ = [
+    "Application",
+    "ApplicationEvent",
+    "Candidate",
+    "JobRequisition",
+    "Vacancy",
     "Approval",
     "AuditEvent",
     "Department",

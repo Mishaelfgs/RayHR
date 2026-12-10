@@ -2,6 +2,32 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.3.0] - 2026-12-10 - Phase 3 (part 2): Recruitment
+
+### Added
+- **Requisitions** (`/recruitment/requisitions`): raised by line managers or HR with
+  headcount, salary range and justification, approved through the Approval Centre,
+  cancellable with a reason (the pending approval is withdrawn).
+- **Vacancies** (`/recruitment/vacancies`): one per approved requisition; draft, open
+  and closed states; per-stage counts.
+- **Candidates** (`/recruitment/candidates`): a talent pool with duplicate-email
+  protection and per-word search.
+- **Applications:** a staged pipeline (applied, screening, interview, offer, hired,
+  rejected, withdrawn) with an append-only history and notes. Rejection needs a reason.
+- **Hire** (`POST /recruitment/applications/{id}/hire`): creates an onboarding employee
+  record in one transaction and fills the requisition at headcount.
+- **Permissions:** `recruitment.request`, `recruitment.manage`, `recruitment.hire`
+  (migration `0003`, which also adds RLS on the new tables).
+- **Frontend:**
+  - Recruitment page with summary tiles, vacancies, requisitions and talent pool.
+  - Vacancy pipeline board with an application drawer (moves, notes, history, hire form).
+  - Requisition, vacancy and add-candidate dialogs.
+- **Dev fixtures:** two requisitions, one open vacancy and eight candidates across stages.
+
+### Fixed
+- The employee-number input pattern was an invalid regular expression in modern
+  browsers, so the browser ignored it.
+
 ## [0.2.0] - 2026-12-10 - Phase 3 (part 1): People Management and Leave
 
 ### Added

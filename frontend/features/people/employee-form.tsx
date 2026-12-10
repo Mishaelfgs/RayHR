@@ -168,7 +168,7 @@ function EmployeeForm({ employee, onDone }: { employee?: EmployeeDetail; onDone:
         {!editing && (
           <FormField label="Employee number" htmlFor="ef-number" required hint="Letters, digits, - _ /">
             <Input id="ef-number" required value={s.employee_number} onChange={(e) => set("employee_number", e.target.value)}
-                   pattern="[A-Za-z0-9\-_/]+" maxLength={30} />
+                   pattern="[A-Za-z0-9_\/\-]+" maxLength={30} />
           </FormField>
         )}
         <FormField label="Work email" htmlFor="ef-email" required className={editing ? "sm:col-span-2" : undefined}>

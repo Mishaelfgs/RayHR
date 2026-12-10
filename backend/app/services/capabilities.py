@@ -39,7 +39,9 @@ _MODULES = [
     ("people", "People Management", "live", 3,
      "Directory, profiles, editing with change history, emergency contacts, departments, "
      "positions and approval-gated termination."),
-    ("recruitment", "Recruitment", "planned", 3, "Requisitions, vacancies and pipeline."),
+    ("recruitment", "Recruitment", "live", 3,
+     "Approved requisitions, vacancies, candidates and a staged pipeline; hires create "
+     "employee records. Job-board publishing and AI screening are planned."),
     ("leave", "Leave & Attendance", "live", 3,
      "Leave types, balances, requests with manager approval, holidays and adjustments are live; "
      "attendance tracking is planned."),

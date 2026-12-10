@@ -72,7 +72,10 @@ def _ensure_in_org(db: Session, model: type, org_id: uuid.UUID, obj_id: uuid.UUI
         raise BusinessRuleError(f"{label} does not exist in this organisation")
 
 
-def create_employee(db: Session, actor: Actor, data: EmployeeCreate) -> Employee:
+def create_employee(db: Session, actor: Actor, data: EmployeeCreate, *,
+                    commit: bool = True) -> Employee:
+    """Creates the record, its "hired" history event and an audit entry. With
+    ``commit=False`` the caller finishes the transaction (used by recruitment hires)."""
     org_id = actor.organisation_id
     _ensure_in_org(db, Department, org_id, data.department_id, "Department")
     _ensure_in_org(db, Position, org_id, data.position_id, "Position")
@@ -93,8 +96,9 @@ def create_employee(db: Session, actor: Actor, data: EmployeeCreate) -> Employee
                  entity_type="employee", entity_id=emp.id,
                  summary=f"Registered employee {emp.full_name} ({emp.employee_number})",
                  details={"job_title": emp.job_title, "status": emp.employment_status.value})
-    db.commit()
-    db.refresh(emp)
+    if commit:
+        db.commit()
+        db.refresh(emp)
     return emp
 
 

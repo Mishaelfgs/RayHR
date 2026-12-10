@@ -311,3 +311,126 @@ export interface LeaveAdjustment {
   created_by_label: string;
   created_at: string;
 }
+
+// ---- Recruitment (Phase 3) ----------------------------------------------------------
+
+export type RequisitionStatus = "pending_approval" | "approved" | "rejected" | "cancelled" | "filled";
+export type VacancyStatus = "draft" | "open" | "closed";
+export type ApplicationStage = "applied" | "screening" | "interview" | "offer" | "hired" | "rejected" | "withdrawn";
+export type CandidateSource = "careers_site" | "job_board" | "referral" | "agency" | "direct" | "internal" | "other";
+
+export interface Requisition {
+  id: string;
+  reference: string;
+  title: string;
+  department: DepartmentRef | null;
+  position_id: string | null;
+  hiring_manager: { id: string; full_name: string; job_title: string } | null;
+  headcount: number;
+  employment_type: EmploymentType;
+  location: string | null;
+  justification: string;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  target_start_date: string | null;
+  status: RequisitionStatus;
+  requested_by: { id: string; full_name: string } | null;
+  approval_id: string | null;
+  decision_note: string | null;
+  created_at: string;
+  hired: number;
+  vacancy_id: string | null;
+  can_cancel: boolean;
+}
+
+export interface RequisitionInput {
+  title: string;
+  department_id: string | null;
+  position_id: string | null;
+  hiring_manager_id: string | null;
+  headcount: number;
+  employment_type: EmploymentType;
+  location: string | null;
+  justification: string;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  target_start_date: string | null;
+}
+
+export interface Vacancy {
+  id: string;
+  requisition: {
+    id: string;
+    reference: string;
+    title: string;
+    headcount: number;
+    status: RequisitionStatus;
+    hiring_manager: { id: string; full_name: string; job_title: string } | null;
+    department: DepartmentRef | null;
+  };
+  title: string;
+  description: string;
+  requirements: string | null;
+  location: string | null;
+  status: VacancyStatus;
+  opened_at: string | null;
+  closes_on: string | null;
+  closed_at: string | null;
+  created_at: string;
+  stage_counts: Partial<Record<ApplicationStage, number>>;
+  hired: number;
+  can_manage: boolean;
+}
+
+export interface Candidate {
+  id: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  location: string | null;
+  linkedin_url: string | null;
+  source: CandidateSource;
+  summary: string | null;
+  created_at: string;
+}
+
+export type CandidateInput = Omit<Candidate, "id" | "full_name" | "created_at">;
+
+export interface CandidateDetail extends Candidate {
+  applications: { id: string; vacancy: { id: string; title: string; status: VacancyStatus }; stage: ApplicationStage; stage_changed_at: string }[];
+}
+
+export interface Application {
+  id: string;
+  vacancy: { id: string; title: string; status: VacancyStatus };
+  candidate: Candidate;
+  stage: ApplicationStage;
+  stage_changed_at: string;
+  rejection_reason: string | null;
+  employee_id: string | null;
+  created_at: string;
+  allowed_moves: ApplicationStage[];
+  can_hire: boolean;
+}
+
+export interface ApplicationEvent {
+  id: string;
+  kind: "stage_change" | "note";
+  from_stage: ApplicationStage | null;
+  to_stage: ApplicationStage | null;
+  note: string | null;
+  recorded_by_label: string;
+  recorded_at: string;
+}
+
+export interface RecruitmentSummary {
+  pending_requisitions: number;
+  open_vacancies: number;
+  active_applications: number;
+  offers_out: number;
+  hires_this_year: number;
+}
