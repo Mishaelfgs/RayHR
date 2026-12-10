@@ -13,7 +13,7 @@ from app.models import (
     PublicHoliday,
     User,
 )
-from app.models.enums import ActorType, LeaveRequestStatus
+from app.models.enums import ActorType, EmploymentStatus, LeaveRequestStatus
 from app.schemas.attendance import ClockIn
 from app.services import attendance as svc
 from app.services.audit import Actor
@@ -202,6 +202,14 @@ def test_timesheet_and_absence_report(login, org):
     assert {r["employee"]["id"] for r in lm.get(f"{API}/absences", params=rng).json()["rows"]} \
         == {e[1], e[2]}
     assert lm.get(f"{API}/timesheet/{e[1]}", params=rng).status_code == 200
+    # People HR has marked as on leave or terminated aren't expected to clock in.
+    with system_session() as db:
+        db.get(Employee, t.employees[2].id).employment_status = EmploymentStatus.ON_LEAVE
+        db.get(Employee, t.employees[0].id).employment_status = EmploymentStatus.TERMINATED
+        db.commit()
+    hr = login(t.users["hr_manager"])
+    assert {r["employee"]["id"] for r in hr.get(f"{API}/absences", params=rng).json()["rows"]} \
+        == {e[1]}
     emp = login(t.users["employee"])
     assert emp.get(f"{API}/timesheet/{e[2]}", params=rng).status_code == 404
     assert emp.get(f"{API}/absences", params=rng).json()["employees_checked"] == 0

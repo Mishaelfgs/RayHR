@@ -1,10 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarPlus, Clock, Link2Off } from "lucide-react";
+import { CalendarPlus, Link2Off } from "lucide-react";
 
 import { EmptyState, PageHeader } from "@/components/common/states";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -12,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { can } from "@/lib/permissions";
 import { cn, humanize } from "@/lib/utils";
 import { useApprovals, useDirectReports, useLeaveRequests, useMe } from "@/services/queries";
+import { SectionSwitch } from "@/features/attendance/section-switch";
 import { BalanceCards } from "./balance-cards";
 import { AdjustmentsAdmin, HolidayList, LeaveTypesAdmin } from "./leave-admin";
 import { LeaveRequestDialog } from "./request-dialog";
@@ -55,6 +55,7 @@ export function LeavePage() {
         description="Balances and working days are calculated by deterministic rules in the backend, never by AI."
         actions={canRequest && <Button onClick={() => setOpen(true)}><CalendarPlus /> Request leave</Button>}
       />
+      <SectionSwitch current="leave" />
       <div className="border-b" role="tablist">
         <div className="-mb-px flex gap-1 overflow-x-auto">
           {tabs.filter((t) => t.show).map((t) => (
@@ -79,10 +80,8 @@ export function LeavePage() {
         <div className="grid gap-5 xl:grid-cols-2">
           <div className="xl:col-span-2"><LeaveTypesAdmin /></div>
           <AdjustmentsAdmin year={year} />
-          <AttendancePlanned />
         </div>
       )}
-      {tab !== "settings" && <AttendancePlanned compact />}
 
       <LeaveRequestDialog open={open} onOpenChange={setOpen} onBehalf={manage} />
     </div>
@@ -153,22 +152,6 @@ function RequestsCard({ title, description, scope, decidable }: {
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function AttendancePlanned({ compact = false }: { compact?: boolean }) {
-  return (
-    <Card className={compact ? "border-dashed" : undefined}>
-      <CardContent className={cn("flex items-start gap-3", compact ? "py-4" : "py-6")}>
-        <Clock className="text-muted-foreground mt-0.5 size-5 shrink-0" />
-        <div>
-          <p className="flex items-center gap-2 text-sm font-medium">Attendance tracking <Badge variant="muted">Planned</Badge></p>
-          <p className="text-muted-foreground mt-1 text-xs">
-            Clock-in records, absence tracking and attendance reports are not built yet. Leave above is live.
-          </p>
-        </div>
       </CardContent>
     </Card>
   );

@@ -4,7 +4,7 @@
 |---|---|---|
 | 1 Foundation | Monorepo, backend, frontend, Postgres, auth, RBAC, tenant isolation, app shell, navigation | ✅ Done |
 | 2 Command Centre | Overview KPIs, approval centre, activity feed, AI command interface, workforce charts | ✅ Done on live data. Agent and automation panels show "not enabled" until Phases 4–5 |
-| 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ⏳ People Management and Leave done; recruitment, performance, learning and documents next |
+| 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ⏳ People Management, Leave, Attendance, Recruitment and Performance done; learning and documents next |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | Planned |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | Planned |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
@@ -15,7 +15,9 @@
   direct reports, departments and positions, approval-gated termination.
 - ✅ **Leave:** types, holidays, pro-rated balances, adjustments, requests with
   manager routing, preview and cancellation.
-- ⏳ **Attendance:** clock-in records and absence reporting.
+- ✅ **Attendance:** clock in and out, timesheets, corrections approved by the line
+  manager, HR manual records with reasons, and an absence report. Shift rotas, overtime
+  rules and payroll export are later work.
 - ✅ **Recruitment:** requisition → approval → vacancy → candidate pipeline → hire,
   which creates the employee record. AI screening (Phase 5) may summarise but never
   rejects or hires. Job-board publishing and interview scheduling are later work.

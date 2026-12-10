@@ -2,6 +2,28 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.5.0] - 2026-12-10 - Phase 3 (part 4): Attendance
+
+### Added
+- **Clocking** (`POST /attendance/clock-in`, `/clock-out`): one open shift per person,
+  with a break and note at clock-out. A shift left open for more than 16 hours has to be
+  fixed by a correction.
+- **Timesheets** (`GET /attendance/timesheet/{employee_id}`): each day marked worked,
+  leave, holiday, weekend, no time recorded, upcoming or not tracked, with totals.
+- **Corrections** (`/attendance/corrections`): employees request a fix to a record or
+  missing time; the line manager approves or rejects it in the Approval Centre or on the
+  Attendance page. Requests can be withdrawn while pending.
+- **HR records** (`/attendance/records`): manual add, edit and delete, each with a
+  reason and audited with before and after values.
+- **Absence report** (`GET /attendance/absences`): working days with no time and no
+  approved leave from an HR-set tracking start date (`/attendance/settings`).
+- **Permissions:** `attendance.record`, `attendance.read_all`, `attendance.manage`
+  (migration `0005`, which also adds RLS on the new tables).
+- **Frontend:** `/leave/attendance` with a clock card, timesheet, absences, corrections
+  and settings, and a Leave / Attendance switch on both pages.
+- **Dev fixtures:** two weeks of clock records and a pending correction from
+  `employee@`.
+
 ## [0.4.0] - 2026-12-10 - Phase 3 (part 3): Performance
 
 ### Added

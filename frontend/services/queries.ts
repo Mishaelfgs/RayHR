@@ -4,6 +4,12 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  AbsenceReport,
+  AttendanceCorrection,
+  AttendanceStatus,
+  Timesheet,
+  TimeRecord,
+  TimesInput,
   CheckIn,
   CycleInput,
   Goal,
@@ -137,6 +143,7 @@ export function useDecideApproval() {
       qc.invalidateQueries({ queryKey: keys.activity });
       // Decisions apply their effect (leave status, termination) in the same transaction.
       qc.invalidateQueries({ queryKey: ["leave"] });
+      qc.invalidateQueries({ queryKey: ["attendance"] });
       qc.invalidateQueries({ queryKey: ["employee"] });
       qc.invalidateQueries({ queryKey: ["employees"] });
     },
@@ -647,5 +654,93 @@ export function useGoalCheckIn() {
     mutationFn: ({ id, ...body }: { id: string; progress: number; status: GoalStatus; note: string | null }) =>
       api.post<Goal>(`/performance/goals/${id}/check-ins`, body),
     onSuccess: () => invalidatePerformance(qc),
+  });
+}
+
+// ---- Attendance ----------------------------------------------------------------------------
+
+function invalidateAttendance(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["attendance"] });
+  qc.invalidateQueries({ queryKey: ["approvals"] });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export const useAttendanceStatus = (enabled = true) =>
+  useQuery({ queryKey: ["attendance", "me"], queryFn: () => api.get<AttendanceStatus>("/attendance/me"), enabled });
+
+export const useTimesheet = (employeeId: string, start: string, end: string) =>
+  useQuery({
+    queryKey: ["attendance", "timesheet", employeeId, start, end],
+    queryFn: () => api.get<Timesheet>(`/attendance/timesheet/${employeeId}`, { start, end }),
+    enabled: !!employeeId,
+    placeholderData: keepPreviousData,
+  });
+
+export const useAbsences = (start: string, end: string, enabled = true) =>
+  useQuery({
+    queryKey: ["attendance", "absences", start, end],
+    queryFn: () => api.get<AbsenceReport>("/attendance/absences", { start, end }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+
+export const useCorrections = (scope: "mine" | "team", status?: string, enabled = true) =>
+  useQuery({
+    queryKey: ["attendance", "corrections", scope, status],
+    queryFn: () => api.get<AttendanceCorrection[]>("/attendance/corrections", { scope, status }),
+    enabled,
+  });
+
+export const useAttendanceSettings = () =>
+  useQuery({ queryKey: ["attendance", "settings"], queryFn: () => api.get<{ tracking_from: string | null }>("/attendance/settings") });
+
+export function useClock() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, ...body }: { action: "clock-in" | "clock-out"; break_minutes?: number; note?: string | null }) =>
+      api.post<TimeRecord>(`/attendance/${action}`, body),
+    onSuccess: () => invalidateAttendance(qc),
+  });
+}
+
+export function useRequestCorrection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TimesInput & { record_id: string | null; reason: string }) =>
+      api.post<AttendanceCorrection>("/attendance/corrections", body),
+    onSuccess: () => invalidateAttendance(qc),
+  });
+}
+
+export function useCancelCorrection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<AttendanceCorrection>(`/attendance/corrections/${id}/cancel`),
+    onSuccess: () => invalidateAttendance(qc),
+  });
+}
+
+export function useSaveRecord() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: TimesInput & { id?: string; employee_id?: string; reason: string }) =>
+      id ? api.put<TimeRecord>(`/attendance/records/${id}`, body) : api.post<TimeRecord>("/attendance/records", body),
+    onSuccess: () => invalidateAttendance(qc),
+  });
+}
+
+export function useDeleteRecord() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post<void>(`/attendance/records/${id}/delete`, { reason }),
+    onSuccess: () => invalidateAttendance(qc),
+  });
+}
+
+export function useSaveAttendanceSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { tracking_from: string | null }) => api.put<{ tracking_from: string | null }>("/attendance/settings", body),
+    onSuccess: () => invalidateAttendance(qc),
   });
 }

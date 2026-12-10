@@ -539,3 +539,79 @@ export interface PerformanceSummary {
   team_open_goals: number;
   goals_at_risk: number;
 }
+
+// ---- Attendance ----------------------------------------------------------------------------
+
+export type AttendanceSource = "clock" | "manual" | "correction";
+export type CorrectionStatus = "pending" | "approved" | "rejected" | "cancelled";
+export type DayKind = "worked" | "leave" | "holiday" | "weekend" | "absent" | "future" | "not_employed" | "not_tracked";
+
+export interface TimeRecord {
+  id: string;
+  employee: PersonRef;
+  work_date: string;
+  clock_in: string;
+  clock_out: string | null;
+  break_minutes: number;
+  worked_minutes: number | null;
+  source: AttendanceSource;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceCorrection {
+  id: string;
+  employee: PersonRef;
+  record_id: string | null;
+  work_date: string;
+  clock_in: string;
+  clock_out: string;
+  break_minutes: number;
+  reason: string;
+  status: CorrectionStatus;
+  approval_id: string | null;
+  decision_note: string | null;
+  previous: { clock_in: string; clock_out: string | null; break_minutes: number; source: string } | null;
+  created_at: string;
+  can_cancel: boolean;
+}
+
+export interface AttendanceStatus {
+  linked: boolean;
+  timezone: string;
+  today: string;
+  open_record: TimeRecord | null;
+  today_minutes: number;
+  week_minutes: number;
+  max_shift_hours: number;
+}
+
+export interface TimesheetDay {
+  date: string;
+  kind: DayKind;
+  minutes: number;
+  records: TimeRecord[];
+  leave: string | null;
+  holiday: string | null;
+}
+
+export interface Timesheet {
+  employee: PersonRef;
+  start: string;
+  end: string;
+  days: TimesheetDay[];
+  total_minutes: number;
+  days_worked: number;
+  days_absent: number;
+}
+
+export interface AbsenceReport {
+  start: string;
+  end: string;
+  tracking_from: string | null;
+  rows: { employee: PersonRef; date: string }[];
+  employees_checked: number;
+}
+
+export interface TimesInput { clock_in: string; clock_out: string; break_minutes: number }

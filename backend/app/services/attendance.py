@@ -584,17 +584,21 @@ def timesheet(db: Session, actor: Actor, permissions: frozenset[str], employee_i
                      total_minutes=total, days_worked=worked, days_absent=absent)
 
 
+REPORTED_STATUSES = (EmploymentStatus.ACTIVE, EmploymentStatus.ONBOARDING)
+
+
 def absence_report(db: Session, actor: Actor, permissions: frozenset[str], *,
                    start: date | None, end: date | None) -> AbsenceReport:
     """Working days with no time recorded and no approved leave. Today is excluded because
-    the day isn't over."""
+    the day isn't over. Only people currently expected to clock in are checked: active and
+    onboarding staff. Anyone HR has marked as on leave, suspended or terminated is left out."""
     tz = org_tz(db, actor.organisation_id)
     today = local_date(_now(), tz)
     yesterday = today - timedelta(days=1)
     start, end = _range(start, min(end or yesterday, yesterday), yesterday)
     tracking_from = get_settings(db, actor.organisation_id).tracking_from
     stmt = select(Employee).where(Employee.organisation_id == actor.organisation_id,
-                                  Employee.employment_status != EmploymentStatus.SUSPENDED)
+                                  Employee.employment_status.in_(REPORTED_STATUSES))
     cond = _scope(db, actor, permissions, Employee.id)
     me = my_employee(db, actor)
     if cond is not None:

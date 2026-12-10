@@ -27,7 +27,8 @@ in control of every sensitive decision.
 | People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
 | Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |
 | Termination through a high-risk approval: on approval, employment ends, sign-in is revoked and future leave is cancelled | ✅ tested |
-| Leave: types, public holidays, pro-rated balances, adjustments, requests routed to the line manager with live working-day preview, cancellation | ✅ tested; attendance tracking still planned |
+| Leave: types, public holidays, pro-rated balances, adjustments, requests routed to the line manager with live working-day preview, cancellation | ✅ tested |
+| Attendance: clock in and out, timesheets, corrections approved by the line manager, HR manual records with reasons, absence report | ✅ tested; shift rotas and payroll export are planned |
 | Performance: review cycles, goals with check-ins, self-assessment → manager review → acknowledgement, with human-only ratings and private drafts | ✅ tested; calibration and 360 feedback are planned |
 | Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing and AI screening are planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
@@ -124,7 +125,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 73 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, recruitment, performance
+cd backend && uv run pytest                  # 80 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```

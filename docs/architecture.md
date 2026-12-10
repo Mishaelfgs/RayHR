@@ -127,6 +127,23 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 - **Goals** are visible to the person, their line manager and HR. Progress changes only
   through check-ins (append-only history); cancelling or reopening a goal needs a note.
 
+## Attendance guardrails (Phase 3)
+- **People clock themselves.** Clocking refuses non-user actors and accounts with no
+  linked employee record. Worked time is plain arithmetic (clock-out − clock-in − break)
+  in the backend; nothing estimates or fills in time.
+- **No silent edits.** Employees cannot edit their records. A forgotten clock-out or
+  missing day becomes a correction request, an `attendance_correction` approval routed
+  to the line manager (HR with `attendance.manage` when there is none). Applying it
+  re-checks for overlaps and keeps the previous times on the correction.
+- **HR changes need a reason.** Manual records, edits and deletions by HR
+  (`attendance.manage`) are audited with before and after values and the reason.
+- **Integrity in the database.** Clock-out must be after clock-in, breaks are
+  non-negative and a partial unique index allows one open shift per person. The service
+  also rejects overlaps, future times, shifts over 16 hours and time before hire.
+- **Absences are a prompt, not a verdict.** The report lists working days with no time
+  and no approved leave, from an HR-set tracking start date, excluding today, holidays
+  and anyone not currently active or onboarding. Line managers see direct reports only.
+
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
 identity is snapshotted (id plus label) instead of foreign-keyed, so records never need
