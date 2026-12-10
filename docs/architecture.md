@@ -110,6 +110,23 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
   their own requisitions and vacancies, and can add notes, but candidate records are
   HR-only.
 
+## Performance guardrails (Phase 3)
+- **Ratings are human.** Every review write refuses non-user actors. Nothing derives a
+  rating from goal progress or any other data; the 1–5 scale is fixed in code.
+- **Fixed sequence.** Self-assessment → manager review → employee acknowledgement →
+  completed. Acknowledging records that the employee read the review, with an optional
+  comment; it is not agreement. HR (`performance.manage`) can skip a self-assessment,
+  reopen a submitted review or change the reviewer, always with a reason, and each step
+  is an append-only `review_events` row plus an audit entry.
+- **Private drafts.** A self-assessment draft is visible only to its author. A draft
+  manager review and rating are visible only to the reviewer, not even to HR, until
+  shared. A new reviewer never inherits the previous reviewer's draft.
+- **Who reviews.** Starting a cycle snapshots each eligible employee's line manager as
+  reviewer (active or on leave, hired by the end of the period). HR writes the manager
+  review only when the reviewer has no RayHR account. A closed cycle is read-only.
+- **Goals** are visible to the person, their line manager and HR. Progress changes only
+  through check-ins (append-only history); cancelling or reopening a goal needs a note.
+
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
 identity is snapshotted (id plus label) instead of foreign-keyed, so records never need
