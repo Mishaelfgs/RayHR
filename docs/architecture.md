@@ -1,0 +1,91 @@
+# RayHR architecture
+
+RayHR is a **modular monolith**: one FastAPI backend and one Next.js frontend, with
+clear internal boundaries so modules can be extracted later if scale demands it.
+
+```
+Browser ──► Next.js (UI, /api/v1 proxy) ──► FastAPI
+                                             ├─ api/        routers, auth + RBAC dependencies
+                                             ├─ services/   deterministic HR business logic
+                                             ├─ approvals/  human approval gates
+                                             ├─ automation/ workflow engine        (Phase 4)
+                                             ├─ agents/     orchestrator + tools   (Phase 5)
+                                             ├─ knowledge/  ingestion + retrieval  (Phase 6)
+                                             └─ database/   SQLAlchemy ─► PostgreSQL (RLS, pgvector)
+```
+
+## Layering rules
+1. **Routers** authenticate, authorise (`require("permission")`), validate input with Pydantic,
+   and call services. They contain no business logic.
+2. **Services** are deterministic and reusable by routers, workflows and agent tools alike.
+   They enforce business rules (for example, that a manager must exist in the same
+   organisation) and write audit events.
+3. **Agents (Phase 5) will never touch the database.** They call *tools*, which are thin
+   wrappers over the same services, run as the invoking user, with the same permission
+   checks and approval gates. The `Actor` type (`user | system | workflow | agent`) is
+   already threaded through services and the audit log for this.
+4. **Approvals** are created by any actor but can only be decided by a human user
+   (`approvals/service.py` rejects non-user actors).
+
+## Multi-tenancy and isolation
+Two layers protect each organisation's data:
+
+1. **Application layer.** Every tenant query filters on `organisation_id`, taken from the
+   authenticated principal and never from user input.
+2. **Database layer.** Every tenant table has `ENABLE` + `FORCE ROW LEVEL SECURITY` with a
+   policy on `organisation_id = current_setting('app.current_org_id')`. The session sets this
+   at the start of **every transaction** (`database/session.py`, `after_begin` hook). A
+   query that forgets its filter therefore still returns nothing outside the tenant, and
+   writes into another tenant fail the `WITH CHECK` clause.
+
+`app.rls_bypass` is set only by trusted system code paths: credential lookup before the
+tenant is known, the fixture loader, and migrations. It never comes from a request.
+
+The application database role must be a **non-superuser** (superusers bypass RLS).
+Docker Compose and CI create it that way.
+
+## Authentication and session security
+- Argon2id password hashing; timing-equalised verification for unknown users.
+- JWT (HS256) carrying `sub`, `org` and `ver`, stored in an **httpOnly, SameSite=Lax** cookie
+  (`Secure` required in production). The token is never returned to JavaScript.
+- `ver` must match `users.token_version`; "sign out of all devices" increments it.
+- **CSRF:** cookie-authenticated state-changing requests must carry `X-Requested-With`,
+  which browsers will not send cross-site without a CORS preflight.
+- **Login rate limiting** per IP and email. This is in-process today; move it to Redis
+  before running multiple replicas.
+- Production start-up refuses the development JWT secret and a non-secure cookie.
+- Bearer tokens are also accepted, for future service clients.
+
+## RBAC
+Permissions are a global catalogue (`core/permissions.py`). Roles are per organisation,
+copied from templates at provisioning so each organisation can customise them later.
+Sensitive employee fields (date of birth, personal contact details) are only serialised
+for `employees.read_sensitive`. High- and critical-risk approvals also need
+`approvals.decide_sensitive`, and a requester can never decide their own request.
+
+## Audit trail
+`audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
+identity is snapshotted (id plus label) instead of foreign-keyed, so records never need
+to change. Sign-ins, failed sign-ins, sign-outs, employee and department creation, and
+approval requests and decisions are all recorded.
+
+## Honesty about capabilities
+`GET /api/v1/system/capabilities` describes which modules are live and whether AI is
+configured. The frontend uses it to label unbuilt modules. `POST /api/v1/agents/commands`
+returns `503 ai_unavailable` until the orchestration layer exists, and nothing is
+simulated.
+
+## Observability
+JSON structured logs with request id, method, path, status, duration, organisation and
+user. An `X-Request-ID` header is echoed on every response and stored on audit events.
+
+## Planned evolution
+- **Phase 4:** workflow models (`Workflow`, `WorkflowExecution`, steps) with idempotency
+  keys, retries and approval steps. In-process runner first; Temporal for durable
+  long-running workflows; n8n for lightweight external integrations.
+- **Phase 5:** OpenAI Agents SDK orchestrator with specialist agents as tools or handoffs,
+  guardrails, tracing, and configurable autonomy levels (Assist, Recommend, Execute with
+  approval, Controlled autonomy) by organisation, role and action risk.
+- **Phase 6:** policy ingestion into pgvector with effective dates and versioning, and
+  per-organisation retrieval. Retrieved text is treated as untrusted data, never as
+  instructions.

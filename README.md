@@ -1,0 +1,140 @@
+# RayHR
+
+**Your Intelligent People Operations Partner.**
+
+RayHR is a multi-tenant People Operations platform. It combines core HR management,
+deterministic workflow automation and (from Phase 5) supervised AI agents. Automation is
+the execution foundation and the agents are the reasoning layer on top of it. People stay
+in control of every sensitive decision.
+
+> **Status: Phase 1 (Foundation) complete, with the Command Centre live on real data.**
+> Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
+> never sample data. See [docs/roadmap.md](docs/roadmap.md).
+
+## What works today
+
+| Area | Status |
+|---|---|
+| Multi-tenant data model: organisations, users, roles, permissions, departments, positions, employees, approvals, notifications, audit | ✅ Alembic migration `0001` |
+| Organisation isolation: `organisation_id` on every tenant row, plus **Postgres row-level security** forced on tenant tables | ✅ tested |
+| Authentication: Argon2 hashing, JWT session in an httpOnly SameSite cookie, CSRF header check, login rate limiting, "sign out everywhere" | ✅ tested |
+| RBAC: permission catalogue, per-organisation roles, enforced in the backend | ✅ tested |
+| Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
+| Append-only audit trail (UPDATE, DELETE and TRUNCATE blocked by a database trigger) | ✅ tested |
+| Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |
+| AI command interface | ✅ wired to `/agents/commands`, which **honestly reports that AI is not enabled** until Phase 5 |
+| People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
+| Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
+
+## Repository layout
+
+```
+backend/            FastAPI app (Python 3.12+, SQLAlchemy 2, Alembic, Pydantic v2)
+  app/api/          versioned routers + request dependencies (auth, RBAC, tenant session)
+  app/approvals/    human approval gates
+  app/core/         config, security, permissions, errors, logging, rate limiting
+  app/database/     engine/session (tenant context → RLS), base mixins, dev fixtures
+  app/models/       ORM models
+  app/schemas/      Pydantic request/response schemas
+  app/services/     deterministic HR business services (audit, people, dashboard, …)
+  app/agents/       Phase 5: orchestrator + specialist agents (empty by design)
+  app/automation/   Phase 4: workflow engine (empty by design)
+  app/knowledge/    Phase 6: ingestion + retrieval (empty by design)
+  migrations/       Alembic migrations (incl. RLS policies + audit trigger)
+  tests/            pytest suite (runs against a real Postgres)
+frontend/           Next.js 16 (App Router) + TypeScript + Tailwind v4 + shadcn/ui-style components + Recharts
+  app/              routes: /login, /(app)/command-centre, /people, module pages
+  components/       ui primitives, layout shell, shared states
+  features/         feature modules (command-centre, people, settings, …)
+  services/         TanStack Query hooks over the API client
+infrastructure/     Dockerfiles, Postgres init script (non-superuser app role)
+docs/               architecture, roadmap, changelog
+```
+
+## Getting started
+
+### Prerequisites
+- Python 3.12+ and [uv](https://docs.astral.sh/uv/)
+- Node.js 22+
+- PostgreSQL 16, either from Docker (`pgvector/pgvector:pg16`) or a local install
+
+### 1. Configure
+```bash
+cp .env.example .env    # then set RAYHR_JWT_SECRET and the database passwords
+```
+
+### 2. Database
+With Docker:
+```bash
+docker compose up -d db
+```
+The init script creates a **non-superuser** application role. This matters: superusers
+bypass row-level security.
+
+Without Docker, create the role and database yourself:
+```sql
+CREATE ROLE rayhr LOGIN PASSWORD 'rayhr' NOSUPERUSER NOBYPASSRLS;
+CREATE DATABASE rayhr OWNER rayhr;
+CREATE DATABASE rayhr_test OWNER rayhr;   -- for the test suite
+```
+
+### 3. Backend
+```bash
+cd backend
+uv sync
+uv run alembic upgrade head
+uv run python -m app.database.fixtures      # optional: labelled development data
+uv run uvicorn app.main:app --reload --port 8000
+```
+API docs: http://localhost:8000/api/v1/docs
+
+### 4. Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open http://localhost:3000. The browser talks only to Next.js, which proxies `/api/v1/*`
+to `RAYHR_API_URL`, so the session cookie stays first-party and httpOnly.
+
+### Development fixture accounts
+The fixture loader creates two organisations flagged as fixtures. The UI shows a
+*Development data* badge for them.
+
+| Account (`@northwind.test`) | Role |
+|---|---|
+| `admin@` | Organisation Administrator |
+| `hr.manager@` | HR Manager (can decide high-risk approvals) |
+| `hr.officer@` | HR Officer (sees sensitive employee fields) |
+| `manager@` | Line Manager |
+| `employee@` | Employee (self-service only) |
+
+`admin@contoso.test` belongs to a second tenant, so you can check isolation by hand.
+The password is `RayHR-dev-2026!` unless `RAYHR_SEED_PASSWORD` is set. The loader
+refuses to run when `RAYHR_ENVIRONMENT=production`.
+
+## Testing
+```bash
+cd backend && uv run pytest                  # 37 tests: auth, RBAC, tenant isolation (API + RLS), approvals, audit, dashboard
+cd backend && uv run ruff check app tests migrations
+cd frontend && npm run lint && npm run typecheck && npm run build
+```
+The backend suite drops and re-migrates the `rayhr_test` database
+(`RAYHR_TEST_DATABASE_URL` to override). CI runs everything: `.github/workflows/ci.yml`.
+
+## Environment variables
+All configuration is environment-based; see [`.env.example`](.env.example). External
+services and keys that are **not needed yet**:
+
+| Variable / service | Needed from | Notes |
+|---|---|---|
+| `RAYHR_OPENAI_API_KEY` | Phase 5 | When unset, RayHR reports the AI layer as *not configured*. |
+| SMTP / email provider | Phase 4 | Email delivery for notifications. |
+| Temporal | Phase 4 | Durable workflows. |
+| Object storage (S3-compatible) | Phase 3 | Documents module. |
+| pgvector | Phase 6 | Already enabled in the Docker image. |
+
+## Further reading
+- [Architecture & security model](docs/architecture.md)
+- [Roadmap](docs/roadmap.md)
+- [Changelog](docs/CHANGELOG.md)
