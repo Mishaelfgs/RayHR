@@ -13,8 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
-from app.models import Department, Employee, Position
-from app.models.enums import EmploymentStatus
+from app.models import Department, Employee, EmployeeEvent, Position
+from app.models.enums import EmployeeEventType, EmploymentStatus
 from app.schemas.people import DepartmentCreate, EmployeeCreate
 from app.services import audit
 from app.services.audit import Actor
@@ -84,6 +84,10 @@ def create_employee(db: Session, actor: Actor, data: EmployeeCreate) -> Employee
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError("An employee with this number or work email already exists") from exc
+    db.add(EmployeeEvent(organisation_id=org_id, employee_id=emp.id,
+                         event_type=EmployeeEventType.HIRED, effective_date=emp.hire_date,
+                         summary=f"Hired as {emp.job_title}", changes={},
+                         recorded_by_label=actor.label))
     audit.record(db, actor, action="employee.created", category="people",
                  entity_type="employee", entity_id=emp.id,
                  summary=f"Registered employee {emp.full_name} ({emp.employee_number})",

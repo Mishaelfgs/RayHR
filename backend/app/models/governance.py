@@ -38,6 +38,11 @@ class Approval(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Bas
     requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    # When set, only this user (or a holder of approvals.decide_sensitive, as escalation)
+    # may decide. Used to route e.g. leave requests to the employee's line manager.
+    assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
     subject_type: Mapped[str | None] = mapped_column(String(60))
     subject_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -54,6 +59,7 @@ class Approval(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Bas
     decided_by: Mapped[User | None] = relationship(
         foreign_keys=[decided_by_user_id], lazy="joined"
     )
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_user_id], lazy="joined")
 
 
 class AuditEvent(UUIDPrimaryKeyMixin, Base):

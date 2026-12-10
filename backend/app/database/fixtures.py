@@ -17,13 +17,23 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from app.approvals.service import create_approval
+from app.approvals.service import create_approval, decide
 from app.core.config import get_settings
 from app.core.security import hash_password
 from app.database.session import system_session
-from app.models import Department, Employee, Organisation, Position, Role, User
+from app.models import (
+    Department,
+    Employee,
+    LeaveType,
+    Organisation,
+    Position,
+    PublicHoliday,
+    Role,
+    User,
+)
 from app.models.enums import ActorType, EmploymentStatus, EmploymentType, RiskLevel
-from app.services import audit, notifications
+from app.schemas.leave import LeaveRequestCreate
+from app.services import audit, leave, notifications
 from app.services.audit import Actor
 from app.services.organisations import provision_organisation
 
@@ -183,12 +193,124 @@ def _seed_org(db, *, name: str, slug: str, size: int, rng: random.Random, email_
     return org
 
 
+# England & Wales bank holidays (gov.uk), including substitute days.
+UK_HOLIDAYS = [
+    ("2026-01-01", "New Year's Day"), ("2026-04-03", "Good Friday"),
+    ("2026-04-06", "Easter Monday"), ("2026-05-04", "Early May bank holiday"),
+    ("2026-05-25", "Spring bank holiday"), ("2026-08-31", "Summer bank holiday"),
+    ("2026-12-25", "Christmas Day"), ("2026-12-28", "Boxing Day (substitute day)"),
+    ("2027-01-01", "New Year's Day"), ("2027-03-26", "Good Friday"),
+    ("2027-03-29", "Easter Monday"), ("2027-05-03", "Early May bank holiday"),
+    ("2027-05-31", "Spring bank holiday"), ("2027-08-30", "Summer bank holiday"),
+    ("2027-12-27", "Christmas Day (substitute day)"),
+    ("2027-12-28", "Boxing Day (substitute day)"),
+]
+
+LEAVE_TYPES = [
+    # code, name, entitlement, tracks_balance, is_paid, requires_approval, colour
+    ("AL", "Annual leave", 25, True, True, True, "#3161c9"),
+    ("SICK", "Sickness absence", 0, False, True, False, "#c26e12"),
+    ("UNP", "Unpaid leave", 0, False, False, True, "#6b7280"),
+    ("COMP", "Compassionate leave", 5, True, True, True, "#7c3aed"),
+]
+
+
+def _link(db, user: User | None, emp: Employee | None) -> None:
+    if user and emp and user.employee_id is None:
+        user.employee_id = emp.id
+
+
+def seed_people_and_leave(db, org: Organisation) -> bool:
+    """Phase 3 fixtures: link sign-in accounts to employee records, add leave types,
+    public holidays and a few sample requests. Idempotent: skipped if leave types exist."""
+    if db.scalar(select(LeaveType.id).where(LeaveType.organisation_id == org.id).limit(1)):
+        return False
+    system = Actor.system(org.id, "Development fixture loader")
+    for code, name, days, tracks, paid, approval, colour in LEAVE_TYPES:
+        db.add(LeaveType(organisation_id=org.id, code=code, name=name,
+                         annual_entitlement_days=days, tracks_balance=tracks, is_paid=paid,
+                         requires_approval=approval, colour=colour))
+    for d, name in UK_HOLIDAYS:
+        db.add(PublicHoliday(organisation_id=org.id, holiday_date=date.fromisoformat(d),
+                             name=name))
+    db.flush()
+
+    users = {u.email.split("@")[0]: u for u in
+             db.scalars(select(User).where(User.organisation_id == org.id))}
+    active = [e for e in db.scalars(select(Employee).where(Employee.organisation_id == org.id)
+                                    .order_by(Employee.employee_number))
+              if e.employment_status == EmploymentStatus.ACTIVE]
+
+    def first(title: str) -> Employee | None:
+        return next((e for e in active if e.job_title == title), None)
+
+    eng = db.scalar(select(Department).where(Department.organisation_id == org.id,
+                                             Department.code == "ENG"))
+    eng_head = db.get(Employee, eng.head_employee_id) if eng and eng.head_employee_id else None
+    report = next((e for e in active if eng_head and e.manager_id == eng_head.id), None)
+    _link(db, users.get("admin"), first("Chief Executive Officer"))
+    _link(db, users.get("hr.manager"), first("HR Manager"))
+    _link(db, users.get("hr.officer"), first("HR Officer"))
+    _link(db, users.get("manager"), eng_head)
+    _link(db, users.get("employee"), report)
+    audit.record(db, system, action="fixtures.loaded", category="admin",
+                 summary="Development fixtures: leave types, UK bank holidays and account links")
+    db.commit()
+
+    emp_user, mgr_user = users.get("employee"), users.get("manager")
+    if not (emp_user and mgr_user and report and eng_head):
+        return True
+    al = db.scalar(select(LeaveType).where(LeaveType.organisation_id == org.id,
+                                           LeaveType.code == "AL"))
+    sick = db.scalar(select(LeaveType).where(LeaveType.organisation_id == org.id,
+                                             LeaveType.code == "SICK"))
+    today = date.today()
+    monday = today - timedelta(days=today.weekday())
+
+    def actor(u: User) -> Actor:
+        return Actor(ActorType.USER, u.id, u.full_name, org.id)
+
+    def book(u: User, lt: LeaveType, start: date, end: date, reason: str,
+             emp: Employee | None = None):
+        if start.year != end.year or start < (emp or report).hire_date:
+            return None
+        try:
+            return leave.submit_request(
+                db, actor(u), frozenset({"leave.request"}),
+                LeaveRequestCreate(leave_type_id=lt.id, start_date=start, end_date=end,
+                                   reason=reason))
+        except Exception as exc:  # fixture data must never block start-up
+            db.rollback()
+            print(f"  skipped sample leave request: {exc}")
+            return None
+
+    # Earlier this year: approved by the manager
+    past = book(emp_user, al, monday - timedelta(weeks=10), monday - timedelta(weeks=10, days=-4),
+                "Family holiday")
+    if past and past.approval_id:
+        decide(db, actor(mgr_user), frozenset({"approvals.decide"}), past.approval_id,
+               "approve", "Enjoy the break")
+        db.commit()
+    book(emp_user, sick, monday - timedelta(weeks=3, days=-1),
+         monday - timedelta(weeks=3, days=-1), "Unwell")
+    # Upcoming: awaiting the line manager
+    book(emp_user, al, monday + timedelta(weeks=2), monday + timedelta(weeks=2, days=2),
+         "Short break")
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
     with system_session() as db:
-        if db.scalar(select(Organisation).where(Organisation.slug == "northwind")):
-            print("Fixtures already present; nothing to do.")
+        existing = db.scalar(select(Organisation).where(Organisation.slug == "northwind"))
+        if existing:
+            added = False
+            for org in db.scalars(select(Organisation).where(
+                    Organisation.slug.in_(["northwind", "contoso"]))).all():
+                added = seed_people_and_leave(db, org) or added
+            print("Added leave fixtures to the existing development data." if added
+                  else "Fixtures already present; nothing to do.")
             return
         rng = random.Random(20261210)
         _seed_org(db, name="Northwind People Co. (Dev Fixture)", slug="northwind", size=62,
@@ -205,6 +327,9 @@ def main() -> None:
                                                                DEFAULT_PASSWORD)),
                     roles=[admin_role]))
         db.commit()
+        for org in db.scalars(select(Organisation).where(
+                Organisation.slug.in_(["northwind", "contoso"]))).all():
+            seed_people_and_leave(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"

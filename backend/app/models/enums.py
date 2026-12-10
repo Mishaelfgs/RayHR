@@ -43,3 +43,21 @@ class NotificationSeverity(enum.StrEnum):
     SUCCESS = "success"
     WARNING = "warning"
     ERROR = "error"
+
+
+class EmployeeEventType(enum.StrEnum):
+    HIRED = "hired"
+    JOB_CHANGE = "job_change"
+    DEPARTMENT_CHANGE = "department_change"
+    POSITION_CHANGE = "position_change"
+    MANAGER_CHANGE = "manager_change"
+    STATUS_CHANGE = "status_change"
+    TERMINATION_REQUESTED = "termination_requested"
+    TERMINATED = "terminated"
+
+
+class LeaveRequestStatus(enum.StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
