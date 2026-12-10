@@ -1,0 +1,65 @@
+"""Permission catalogue and default role templates.
+
+Permissions are checked in the backend on every request. Roles are per-organisation
+copies of these templates so each organisation can later customise them.
+"""
+
+PERMISSIONS: dict[str, str] = {
+    "organisation.read": "View organisation profile and settings",
+    "organisation.manage": "Change organisation settings",
+    "users.read": "View user accounts",
+    "users.manage": "Create, deactivate and assign roles to user accounts",
+    "employees.read": "View the employee directory (non-sensitive fields)",
+    "employees.read_sensitive": "View sensitive personal data (DOB, personal contact details)",
+    "employees.write": "Create and update employee records",
+    "departments.read": "View departments and positions",
+    "departments.write": "Create and update departments and positions",
+    "approvals.read": "View approval requests",
+    "approvals.decide": "Approve or reject standard approval requests",
+    "approvals.decide_sensitive": "Approve or reject high-risk approval requests",
+    "audit.read": "View the audit trail and activity feed",
+    "analytics.read": "View workforce analytics and the Command Centre",
+    "agents.use": "Issue instructions to RayHR agents",
+    "agents.manage": "Configure agents and autonomy levels",
+    "workflows.manage": "Configure automation workflows",
+}
+
+ALL = set(PERMISSIONS)
+
+ROLE_TEMPLATES: dict[str, dict] = {
+    "org_admin": {
+        "name": "Organisation Administrator",
+        "description": "Full administrative control of the organisation.",
+        "permissions": ALL,
+    },
+    "hr_manager": {
+        "name": "HR Manager",
+        "description": "Leads HR operations, decides sensitive approvals.",
+        "permissions": ALL - {"organisation.manage", "users.manage", "agents.manage"},
+    },
+    "hr_officer": {
+        "name": "HR Officer",
+        "description": "Runs day-to-day HR administration.",
+        "permissions": {
+            "organisation.read", "employees.read", "employees.read_sensitive", "employees.write",
+            "departments.read", "approvals.read", "approvals.decide", "audit.read",
+            "analytics.read", "agents.use",
+        },
+    },
+    "line_manager": {
+        "name": "Line Manager",
+        "description": "Manages a team and decides team-level approvals.",
+        "permissions": {
+            "organisation.read", "employees.read", "departments.read", "approvals.read",
+            "approvals.decide", "analytics.read", "agents.use",
+        },
+    },
+    "employee": {
+        "name": "Employee",
+        "description": "Self-service access.",
+        "permissions": {"organisation.read", "employees.read", "departments.read"},
+    },
+}
+
+# Approvals at these risk levels require approvals.decide_sensitive.
+SENSITIVE_RISK_LEVELS = {"high", "critical"}
