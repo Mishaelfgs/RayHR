@@ -61,10 +61,11 @@ def global_search(request: Request, q: str = Query(min_length=2, max_length=100)
                            subtitle=f"{e.job_title} · {e.employee_number}",
                            href=f"/people/{e.id}") for e in emps]
     if principal.can("departments.read"):
-        like = f"%{q.lower()}%"
+        like = f"%{people.like_escape(q.strip().lower())}%"
         depts = db.scalars(select(Department).where(
             Department.organisation_id == principal.organisation_id,
-            or_(func.lower(Department.name).like(like), func.lower(Department.code).like(like)),
+            or_(func.lower(Department.name).like(like, escape="\\"),
+                func.lower(Department.code).like(like, escape="\\")),
         ).limit(5))
         hits += [SearchHit(type="department", id=str(d.id), title=d.name, subtitle=d.code,
                            href=f"/people?department={d.id}") for d in depts]

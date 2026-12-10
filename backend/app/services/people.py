@@ -26,6 +26,11 @@ def _employee_query(org_id: uuid.UUID) -> Select:
     return select(Employee).where(Employee.organisation_id == org_id)
 
 
+def like_escape(term: str) -> str:
+    """Escapes LIKE wildcards so user input is matched literally."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def list_employees(
     db: Session, org_id: uuid.UUID, *, q: str | None = None,
     department_id: uuid.UUID | None = None, status: EmploymentStatus | None = None,
@@ -33,16 +38,12 @@ def list_employees(
     page: int = 1, page_size: int = 25,
 ) -> tuple[list[Employee], int]:
     stmt = _employee_query(org_id)
-    if q:
-        like = f"%{q.strip().lower()}%"
-        stmt = stmt.where(or_(
-            func.lower(Employee.first_name).like(like),
-            func.lower(Employee.last_name).like(like),
-            func.lower(Employee.preferred_name).like(like),
-            func.lower(Employee.work_email).like(like),
-            func.lower(Employee.employee_number).like(like),
-            func.lower(Employee.job_title).like(like),
-        ))
+    # Every word must match some field, so "Elena Okafor" or "okafor engineer" both work.
+    for term in (q or "").lower().split()[:6]:
+        like = f"%{like_escape(term)}%"
+        stmt = stmt.where(or_(*(func.lower(col).like(like, escape="\\") for col in (
+            Employee.first_name, Employee.last_name, Employee.preferred_name,
+            Employee.work_email, Employee.employee_number, Employee.job_title))))
     if department_id:
         stmt = stmt.where(Employee.department_id == department_id)
     if status:

@@ -37,9 +37,12 @@ _MODULES = [
     ("command_centre", "Command Centre", "live", 2,
      "Organisation overview, approvals and activity from live data."),
     ("people", "People Management", "live", 3,
-     "Directory and departments are live; full profiles and editing arrive in Phase 3."),
+     "Directory, profiles, editing with change history, emergency contacts, departments, "
+     "positions and approval-gated termination."),
     ("recruitment", "Recruitment", "planned", 3, "Requisitions, vacancies and pipeline."),
-    ("leave", "Leave & Attendance", "planned", 3, "Leave types, balances and requests."),
+    ("leave", "Leave & Attendance", "live", 3,
+     "Leave types, balances, requests with manager approval, holidays and adjustments are live; "
+     "attendance tracking is planned."),
     ("performance", "Performance Management", "planned", 3, "Cycles, goals and reviews."),
     ("learning", "Learning & Development", "planned", 3, "Programmes, courses and skills."),
     ("documents", "Documents", "planned", 3, "Secure storage, templates and generation."),

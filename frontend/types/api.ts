@@ -96,6 +96,7 @@ export interface Approval {
   decision_note: string | null;
   created_at: string;
   can_decide: boolean;
+  assignee: { id: string; full_name: string } | null;
 }
 
 export interface AuditEvent {
@@ -164,4 +165,149 @@ export interface SearchHit {
   title: string;
   subtitle: string | null;
   href: string;
+}
+
+// ---- People management (Phase 3) -------------------------------------------------
+
+export interface EmployeeWrite {
+  employee_number?: string;
+  first_name?: string;
+  last_name?: string;
+  preferred_name?: string | null;
+  work_email?: string;
+  job_title?: string;
+  department_id?: string | null;
+  position_id?: string | null;
+  manager_id?: string | null;
+  employment_status?: EmploymentStatus;
+  employment_type?: EmploymentType;
+  hire_date?: string;
+  work_location?: string | null;
+  personal_email?: string | null;
+  phone?: string | null;
+  date_of_birth?: string | null;
+  effective_date?: string;
+}
+
+export type EmployeeEventType =
+  | "hired" | "job_change" | "department_change" | "position_change" | "manager_change"
+  | "status_change" | "termination_requested" | "terminated";
+
+export interface EmployeeEvent {
+  id: string;
+  event_type: EmployeeEventType;
+  effective_date: string;
+  summary: string;
+  changes: Record<string, unknown>;
+  recorded_by_label: string;
+  recorded_at: string;
+}
+
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  relationship: string;
+  phone: string;
+  email: string | null;
+  is_primary: boolean;
+}
+
+export type EmergencyContactInput = Omit<EmergencyContact, "id">;
+
+export interface Position {
+  id: string;
+  title: string;
+  code: string;
+  department: DepartmentRef | null;
+  grade: string | null;
+  budgeted_headcount: number;
+  is_active: boolean;
+  filled: number;
+}
+
+// ---- Leave (Phase 3) --------------------------------------------------------------
+
+export type LeaveRequestStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface LeaveType {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  annual_entitlement_days: number;
+  tracks_balance: boolean;
+  is_paid: boolean;
+  requires_approval: boolean;
+  is_active: boolean;
+  colour: string | null;
+}
+
+export interface LeaveTypeMini {
+  id: string;
+  code: string;
+  name: string;
+  colour: string | null;
+}
+
+export interface Holiday {
+  id: string;
+  holiday_date: string;
+  name: string;
+}
+
+export interface LeaveBalance {
+  leave_type: LeaveTypeMini;
+  year: number;
+  tracks_balance: boolean;
+  entitlement: number | null;
+  adjustments: number;
+  taken: number;
+  pending: number;
+  available: number | null;
+}
+
+export interface LeaveRequestInput {
+  employee_id?: string | null;
+  leave_type_id: string;
+  start_date: string;
+  end_date: string;
+  half_day: boolean;
+  reason?: string | null;
+}
+
+export interface LeaveRequest {
+  id: string;
+  employee: { id: string; full_name: string; employee_number: string };
+  leave_type: LeaveTypeMini;
+  start_date: string;
+  end_date: string;
+  half_day: boolean;
+  days: number;
+  reason: string | null;
+  status: LeaveRequestStatus;
+  approval_id: string | null;
+  decision_note: string | null;
+  created_at: string;
+  can_cancel: boolean;
+}
+
+export interface LeavePreview {
+  days: number;
+  working_dates: string[];
+  excluded_holidays: Holiday[];
+  balance_before: number | null;
+  balance_after: number | null;
+  approver: { id: string; full_name: string } | null;
+  requires_approval: boolean;
+  problems: string[];
+}
+
+export interface LeaveAdjustment {
+  id: string;
+  leave_type_id: string;
+  year: number;
+  days: number;
+  reason: string;
+  created_by_label: string;
+  created_at: string;
 }

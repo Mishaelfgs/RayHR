@@ -25,7 +25,12 @@ Browser ──► Next.js (UI, /api/v1 proxy) ──► FastAPI
    checks and approval gates. The `Actor` type (`user | system | workflow | agent`) is
    already threaded through services and the audit log for this.
 4. **Approvals** are created by any actor but can only be decided by a human user
-   (`approvals/service.py` rejects non-user actors).
+   (`approvals/service.py` rejects non-user actors). A module registers a *decision
+   handler* for its approval type (`register_decision_handler`). The handler applies the
+   outcome (for example, ends employment or confirms leave) in the same transaction as
+   the decision, so a decision and its effect are never out of step. An approval can be
+   *assigned* to one approver (such as the line manager); holders of
+   `approvals.decide_sensitive` may still decide it, as an escalation path.
 
 ## Multi-tenancy and isolation
 Two layers protect each organisation's data:
@@ -62,6 +67,29 @@ copied from templates at provisioning so each organisation can customise them la
 Sensitive employee fields (date of birth, personal contact details) are only serialised
 for `employees.read_sensitive`. High- and critical-risk approvals also need
 `approvals.decide_sensitive`, and a requester can never decide their own request.
+
+## Employee lifecycle and leave (Phase 3)
+- **Change history.** `PATCH /employees/{id}` diffs the record and writes one
+  `employee_events` row per kind of change (job, department, position, manager, status),
+  each with an effective date. The audit entry redacts sensitive values ("changed").
+  Manager loops are rejected.
+- **Termination** is never a direct edit. `POST /employees/{id}/termination` creates a
+  high-risk approval. On approval the record is closed, the linked sign-in is
+  deactivated (its sessions revoked) and leave after the last day is cancelled.
+  Future-dated terminations wait for the Phase 4 scheduler.
+- **Leave rules** (`services/leave.py`) are plain code:
+  - working days are weekdays minus the organisation's public holidays (0.5 for a
+    half day);
+  - entitlement is the annual figure pro-rated by days employed in the year, rounded
+    to the nearest half day;
+  - available = entitlement + adjustments − approved − pending.
+
+  Balances are computed from records on every read, so they cannot drift. A request
+  locks the employee row so concurrent submissions cannot overdraw. Approval re-checks
+  the balance. Requests go to the line manager's account. If there is no manager
+  account, or the manager is the requester, they go to HR (`leave.manage`).
+- **Visibility.** Employees see their own leave. Line managers see their direct reports'
+  leave. `leave.read_all` sees everyone's.
 
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor

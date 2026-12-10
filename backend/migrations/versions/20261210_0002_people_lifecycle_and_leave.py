@@ -136,6 +136,7 @@ def upgrade() -> None:
     for table in NEW_TENANT_TABLES:
         _enable_rls(table)
     _grant_new_permissions()
+    _backfill_history()
 
 
 NEW_TENANT_TABLES = (
@@ -175,6 +176,27 @@ def _enable_rls(table: str) -> None:
         )
         """
     )
+
+
+def _backfill_history() -> None:
+    """Gives employees created before this migration the events new ones get, so every
+    history starts at the hire (and, for leavers, ends at the termination)."""
+    op.execute("SELECT set_config('app.rls_bypass', 'on', true)")
+    op.execute("""
+        INSERT INTO employee_events (id, organisation_id, employee_id, event_type, effective_date,
+                                     summary, changes, recorded_by_label)
+        SELECT gen_random_uuid(), organisation_id, id, 'hired', hire_date,
+               'Hired as ' || job_title, '{}'::jsonb, 'Migration backfill'
+        FROM employees
+    """)
+    op.execute("""
+        INSERT INTO employee_events (id, organisation_id, employee_id, event_type, effective_date,
+                                     summary, changes, recorded_by_label)
+        SELECT gen_random_uuid(), organisation_id, id, 'terminated', termination_date,
+               'Employment ended', '{}'::jsonb, 'Migration backfill'
+        FROM employees
+        WHERE employment_status = 'terminated' AND termination_date IS NOT NULL
+    """)
 
 
 def _grant_new_permissions() -> None:

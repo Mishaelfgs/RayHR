@@ -87,3 +87,13 @@ def test_dashboard_summary_is_computed_from_data(make_tenant):
     assert s.departments[0].department == "Engineering" and s.departments[0].count == 4
     kinds = {(e.kind, e.employee_name) for e in s.upcoming_events}
     assert ("start_date", "Start Soon") in kinds
+
+
+def test_directory_search_matches_every_word_and_escapes_wildcards(login, make_tenant):
+    t = make_tenant(n_employees=3)
+    c = login(t.users["hr_officer"])
+    e = t.employees[1]
+    hits = c.get("/api/v1/employees", params={"q": f"{e.first_name} {e.last_name}"}).json()
+    assert [x["id"] for x in hits["items"]] == [str(e.id)]
+    assert c.get("/api/v1/employees", params={"q": f"{e.first_name} nobody"}).json()["total"] == 0
+    assert c.get("/api/v1/employees", params={"q": "%"}).json()["total"] == 0

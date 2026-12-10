@@ -65,6 +65,7 @@ export function ApprovalCentre({ canRead }: { canRead: boolean }) {
                   </div>
                   <p className="text-muted-foreground mt-1 text-xs">
                     {humanize(a.approval_type)} · {a.requested_by?.full_name ?? humanize(a.requested_by_type)} · {timeAgo(a.created_at)}
+                    {a.assignee && a.status === "pending" && <> · assigned to {a.assignee.full_name}</>}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
