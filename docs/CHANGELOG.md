@@ -2,6 +2,33 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.7.0] - 2026-12-11 - Phase 3 (part 6): Documents
+
+### Added
+- **Documents** (`/documents`): upload (multipart), list with scope, category, search
+  and expiry filters, download, delete with a reason. Visibility levels: company,
+  shared (employee and manager), private (employee and HR) and HR only.
+- **Upload checks:** size limit, extension allow-list and content sniffing; SHA-256
+  recorded. Employees can add documents to their own record.
+- **Acknowledgements:** documents can ask to be read; people confirm, and HR sees who
+  has and hasn't (`/documents/{id}/acknowledgements`).
+- **Expiry dates** with a 60-day "expiring soon" view.
+- **Letter templates** (`/documents/templates`): whitelisted placeholders, preview, and
+  PDF generation onto the employee's record by HR. The PDF writer has no new
+  dependencies.
+- **Permissions:** `documents.access` and `documents.manage` (migration `0007`, which
+  also adds RLS on the four new tables).
+- **Frontend:** `/documents` with My documents, Company, Employee records / My team and
+  Letter templates tabs, plus upload, delete, acknowledgement, template and generate
+  dialogs.
+- **Dev fixtures:** handbook and policies (partly acknowledged), right-to-work documents
+  with varied expiry, a generated letter and two templates. Every file says it is a
+  development fixture.
+
+### Changed
+- Page header actions wrap on narrow screens.
+- `python-multipart` added for file uploads.
+
 ## [0.6.0] - 2026-12-11 - Phase 3 (part 5): Learning
 
 ### Added

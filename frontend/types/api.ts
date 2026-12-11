@@ -726,3 +726,60 @@ export interface LearningSummary {
   team_to_verify: number;
   team_overdue: number;
 }
+
+// ---- Documents ------------------------------------------------------------------------------
+
+export type DocumentCategory = "contract" | "letter" | "policy" | "identity" | "qualification" | "payroll" | "medical" | "performance" | "other";
+export type DocumentVisibility = "company" | "shared" | "private" | "hr_only";
+
+export interface HRDocument {
+  id: string;
+  employee: PersonRef | null;
+  title: string;
+  description: string | null;
+  category: DocumentCategory;
+  visibility: DocumentVisibility;
+  source: "upload" | "generated";
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  requires_acknowledgement: boolean;
+  expires_on: string | null;
+  created_at: string;
+  uploaded_by: string | null;
+  template_name: string | null;
+  acknowledged_at: string | null;
+  can_acknowledge: boolean;
+  can_delete: boolean;
+  expired: boolean;
+}
+
+export interface AckStatus {
+  document_id: string;
+  total: number;
+  acknowledged: number;
+  rows: { employee: PersonRef; acknowledged_at: string | null }[];
+}
+
+export interface DocumentsSummary {
+  today: string;
+  linked: boolean;
+  my_documents: number;
+  to_acknowledge: number;
+  expiring_soon: number;
+}
+
+export interface TemplateInput {
+  name: string;
+  description: string | null;
+  category: DocumentCategory;
+  body: string;
+}
+
+export interface DocTemplate extends TemplateInput {
+  id: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  placeholders: string[];
+}

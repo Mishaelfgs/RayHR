@@ -31,6 +31,8 @@ PERMISSIONS: dict[str, str] = {
     "attendance.manage": "Enter and edit time records and set attendance tracking options",
     "learning.participate": "Browse courses, enrol and record your own learning",
     "learning.manage": "Run the course catalogue, assign and record learning for anyone",
+    "documents.access": "View your own and company documents, upload your own and acknowledge",
+    "documents.manage": "Manage every employee's documents, company documents and letter templates",
     "audit.read": "View the audit trail and activity feed",
     "analytics.read": "View workforce analytics and the Command Centre",
     "agents.use": "Issue instructions to RayHR agents",
@@ -61,7 +63,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
             "leave.manage", "recruitment.request", "recruitment.manage",
             "performance.participate", "performance.manage", "attendance.record",
             "attendance.read_all", "attendance.manage", "learning.participate",
-            "learning.manage",
+            "learning.manage", "documents.access", "documents.manage",
         },
     },
     "line_manager": {
@@ -71,7 +73,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
             "organisation.read", "employees.read", "departments.read", "approvals.read",
             "approvals.decide", "analytics.read", "agents.use", "leave.request",
             "recruitment.request", "performance.participate", "attendance.record",
-            "learning.participate",
+            "learning.participate", "documents.access",
         },
     },
     "employee": {
@@ -79,7 +81,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
         "description": "Self-service access.",
         "permissions": {"organisation.read", "employees.read", "departments.read",
                         "leave.request", "performance.participate",
-                        "attendance.record", "learning.participate"},
+                        "attendance.record", "learning.participate", "documents.access"},
     },
 }
 

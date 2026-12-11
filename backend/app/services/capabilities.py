@@ -51,7 +51,9 @@ _MODULES = [
     ("learning", "Learning & Development", "live", 3,
      "Course catalogue, assignments and self-enrolment, verified completions, certificate "
      "expiry and mandatory-training compliance. Skills tracking is planned."),
-    ("documents", "Documents", "planned", 3, "Secure storage, templates and generation."),
+    ("documents", "Documents", "live", 3,
+     "Employee and company documents with visibility levels, acknowledgements, audited "
+     "downloads, and letter templates generated as PDF. E-signature is planned."),
     ("automation", "Automation Studio", "planned", 4,
      "Durable workflows with triggers, approvals, retries and monitoring."),
     ("agents", "AI Agents", "planned", 5,

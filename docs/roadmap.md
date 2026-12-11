@@ -4,7 +4,7 @@
 |---|---|---|
 | 1 Foundation | Monorepo, backend, frontend, Postgres, auth, RBAC, tenant isolation, app shell, navigation | ✅ Done |
 | 2 Command Centre | Overview KPIs, approval centre, activity feed, AI command interface, workforce charts | ✅ Done on live data. Agent and automation panels show "not enabled" until Phases 4–5 |
-| 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ⏳ People Management, Leave, Attendance, Recruitment, Performance and Learning done; documents next |
+| 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | Planned |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | Planned |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
@@ -27,7 +27,10 @@
 - ✅ **Learning:** course catalogue, self-enrolment and assignment, verified
   completions, certificate expiry and mandatory-training compliance. Skills tracking,
   learning paths and external platform integration are later work.
-- ⏳ **Documents** (secure storage, templates).
+- ✅ **Documents:** employee records and company documents with visibility levels,
+  checked uploads, audited downloads, read acknowledgements and expiry tracking, plus
+  letter templates that generate PDFs. Versioning, e-signature, approval-gated issuing
+  and object storage (Phase 7) are later work; document ingestion for AI is Phase 6.
 
 Deferred to Phase 4 (needs the scheduler): future-dated terminations, leave accrual
 schedules and carry-over automation.

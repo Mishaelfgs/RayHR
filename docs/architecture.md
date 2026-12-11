@@ -161,6 +161,28 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
   expired or not assigned. Bulk assignment covers those who need it (the due date for an
   expiring certificate is its expiry date) and asks HR to confirm first.
 
+## Documents guardrails (Phase 3)
+- **Storage.** File bytes live in Postgres (`document_contents`) under the same RLS
+  policy as everything else, so another tenant's file can't be read even by a buggy
+  query. Object storage with per-tenant keys is planned for Phase 7.
+- **Visibility.** Each document is *company* (everyone), *shared* (the employee and
+  their line manager), *private* (the employee and HR) or *HR only*. The rule is applied
+  once in Python and once as the SQL filter for lists, and both are tested.
+- **Uploads are checked.** 10 MB limit, an allow-list of extensions, and the content
+  must match the extension (magic bytes; text must be UTF-8 and not HTML, SVG or script).
+  A SHA-256 is recorded. Employees can only add to their own record.
+- **Downloads.** Always served as attachments with `nosniff`, `no-store` and a
+  sandboxing CSP, never rendered inline. Downloads of employee documents are audited.
+- **Deletion** needs a reason, removes the bytes and keeps the metadata row and the
+  audit entry.
+- **Templates are fill-in only.** Placeholders come from a fixed whitelist of record
+  fields; an unknown placeholder is rejected when the template is saved, and a missing
+  value stops generation rather than leaving a gap. A person in HR previews and
+  generates each letter; automated actors can't generate documents.
+- **Document text is data.** When documents are ingested for AI (Phase 6), their text
+  is treated as content to cite, never as instructions, and retrieval respects the same
+  visibility rules.
+
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
 identity is snapshotted (id plus label) instead of foreign-keyed, so records never need
