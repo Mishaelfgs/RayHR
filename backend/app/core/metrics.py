@@ -116,7 +116,14 @@ def _workload() -> list[GaugeMetricFamily]:
     from sqlalchemy import func, select, text
 
     from app.database.session import engine, system_session
-    from app.models import Approval, EmailMessage, ScheduledJobRun, WorkerHeartbeat, WorkflowRun
+    from app.models import (
+        Approval,
+        BackupRun,
+        EmailMessage,
+        ScheduledJobRun,
+        WorkerHeartbeat,
+        WorkflowRun,
+    )
     from app.models.enums import ApprovalStatus, EmailStatus, JobRunStatus, WorkflowRunStatus
 
     now = datetime.now(UTC)
@@ -179,6 +186,25 @@ def _workload() -> list[GaugeMetricFamily]:
         if ages:
             last.add_metric([], max(0.0, min(ages)))
         out.append(last)
+
+        def last(kind: str):  # noqa: ANN202
+            return db.execute(select(BackupRun.finished_at, BackupRun.size_bytes)
+                              .where(BackupRun.kind == kind, BackupRun.status == "succeeded")
+                              .order_by(BackupRun.finished_at.desc()).limit(1)).first()
+
+        backup, verify = last("backup"), last("verify")
+        out.append(_gauge("rayhr_backup_last_success_timestamp_seconds",
+                          "When the last backup finished (Unix time; 0 if none has)",
+                          backup[0].timestamp() if backup else 0))
+        out.append(_gauge("rayhr_backup_last_size_bytes", "Size of the last backup file",
+                          (backup[1] or 0) if backup else 0))
+        out.append(_gauge("rayhr_backup_last_verified_timestamp_seconds",
+                          "When a backup was last restored and checked (Unix time; 0 if never)",
+                          verify[0].timestamp() if verify else 0))
+        out.append(_gauge(
+            "rayhr_backups_failed_last_day", "Backup or restore-check runs that failed in 24 h",
+            db.scalar(select(func.count()).where(BackupRun.status == "failed",
+                                                 BackupRun.started_at > now - timedelta(1)))))
 
     pool = engine.pool
     out.append(_gauge("rayhr_db_pool_connections_in_use",

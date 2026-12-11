@@ -1,0 +1,71 @@
+# Unit tests for alerts.yml:  promtool test rules infrastructure/observability/alerts.test.yml
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'rayhr_workers_alive'
+        values: '1 1 0x10'
+      - series: 'rayhr_http_requests_total{method="GET",route="/api/v1/employees",status="200"}'
+        values: '0+100x20'
+      - series: 'rayhr_http_requests_total{method="GET",route="/api/v1/employees",status="500"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RayHRWorkerDown
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "No automation worker has finished a pass for 5 minutes"
+              description: "Workflows, scheduled HR jobs (terminations, carry-over, accrual) and emails only move while `python -m app.automation.worker` runs."
+      - eval_time: 18m
+        alertname: RayHRHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "More than 2% of API requests fail with a server error"
+
+  # Backups: one succeeds in the first hour, then they stop; restore checks never run;
+  # failures start at 20 h. Samples every minute, for about 8.3 days.
+  - interval: 1m
+    input_series:
+      - series: 'rayhr_backup_last_success_timestamp_seconds{instance="api-1"}'
+        values: '3600x12000'
+      - series: 'rayhr_backup_last_success_timestamp_seconds{instance="api-2"}'
+        values: '3600x12000'
+      - series: 'rayhr_backup_last_verified_timestamp_seconds{instance="api-1"}'
+        values: '0x12000'
+      - series: 'rayhr_backups_failed_last_day{instance="api-1"}'
+        values: '0x1200 1x10800'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: RayHRBackupMissing
+        exp_alerts: []
+      - eval_time: 28h
+        alertname: RayHRBackupMissing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "No database backup has succeeded for more than 26 hours"
+              description: "Check the backup service's log (docker compose logs backup) and the backup_runs table. Without a recent backup, losing the database loses HR records."
+      - eval_time: 10h
+        alertname: RayHRBackupFailed
+        exp_alerts: []
+      - eval_time: 21h
+        alertname: RayHRBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "A backup or restore check failed in the last 24 hours"
+              description: "The backup_runs table holds each run's error."
+      - eval_time: 190h
+        alertname: RayHRBackupNotVerified
+        exp_alerts: []
+      - eval_time: 194h
+        alertname: RayHRBackupNotVerified
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "No backup has been restored and checked for more than 8 days"
+              description: "Set RAYHR_BACKUP_VERIFY_URL on the backup service, or run `rayhr-backup verify latest <scratch database>` where the private key is kept."

@@ -115,6 +115,36 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
 
+  # --- Optional backups: docker compose --profile backup up -d backup ----------------
+  # Encrypted daily dumps into the rayhr-backups volume; set RAYHR_BACKUP_AGE_RECIPIENTS
+  # in .env first (README › Backups). One-off commands:
+  #   docker compose run --rm backup create | list | verify latest <scratch-url>
+  backup:
+    profiles: ["backup"]
+    build:
+      context: .
+      dockerfile: infrastructure/backup/Dockerfile
+    init: true  # passes `docker stop` on to the scheduler
+    environment:
+      RAYHR_BACKUP_DATABASE_URL: postgresql://${RAYHR_DB_USER:-rayhr}:${RAYHR_DB_PASSWORD}@db:5432/${RAYHR_DB_NAME:-rayhr}
+      RAYHR_BACKUP_AGE_RECIPIENTS: ${RAYHR_BACKUP_AGE_RECIPIENTS:-}
+      RAYHR_BACKUP_AT: ${RAYHR_BACKUP_AT:-02:30}
+      RAYHR_BACKUP_KEEP_DAYS: ${RAYHR_BACKUP_KEEP_DAYS:-14}
+      RAYHR_BACKUP_KEEP_MIN: ${RAYHR_BACKUP_KEEP_MIN:-3}
+      RAYHR_BACKUP_UPLOAD_CMD: ${RAYHR_BACKUP_UPLOAD_CMD:-}
+      # Weekly restore checks need an empty scratch database and the private key, e.g.
+      #   RAYHR_BACKUP_VERIFY_URL=postgresql://rayhr:<password>@db:5432/rayhr_restore_check
+      #   RAYHR_BACKUP_AGE_IDENTITY_FILE=/run/secrets/rayhr-backup-identity
+      # with the key file mounted read-only (README › Backups › Restore checks).
+      RAYHR_BACKUP_VERIFY_URL: ${RAYHR_BACKUP_VERIFY_URL:-}
+      RAYHR_BACKUP_VERIFY_DAYS: ${RAYHR_BACKUP_VERIFY_DAYS:-7}
+      RAYHR_BACKUP_AGE_IDENTITY_FILE: ${RAYHR_BACKUP_AGE_IDENTITY_FILE:-}
+    volumes:
+      - rayhr-backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
   # --- Optional monitoring: docker compose --profile observability up ----------------
   prometheus:
     profiles: ["observability"]
@@ -136,3 +166,4 @@ services:
 
 volumes:
   rayhr-pgdata:
+  rayhr-backups:

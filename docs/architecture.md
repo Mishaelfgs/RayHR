@@ -474,7 +474,57 @@ configured. The frontend uses it to label unbuilt modules.
   - Spans carry no bodies or SQL parameter values, and query strings are stripped from URL
     attributes (search terms, SSO codes). Probes and `/metrics` aren't traced.
 - **Alerting:** `infrastructure/observability/alerts.yml` (checked with `promtool`)
-  covers availability, errors and latency, background work, and sign-in abuse.
+  covers availability, errors and latency, background work, sign-in abuse, and backups.
+  `alerts.test.yml` holds unit tests for the rules, run in CI.
+
+## Backups (Phase 7)
+`infrastructure/backup/rayhr-backup` is a shell script around `pg_dump`/`pg_restore`, run
+daily by a Compose service built on the official `postgres` image.
+
+- **Dumping under row-level security:**
+  - The application role isn't a superuser and tenant tables FORCE RLS, so a plain
+    `pg_dump` stops at the first such table.
+  - The script dumps with `--enable-row-security` and `app.rls_bypass=on`. That's the same
+    bypass `system_session()` uses, so the policies themselves let it read every row.
+  - Restores load data before RLS is switched on again (`pg_dump` puts it post-data), so
+    they work as the application role too. The restored database enforces isolation
+    exactly as before; a test checks this.
+- **Encryption:** age, to public keys only. The backup host can make backups but not read
+  them, and no passphrase sits in the environment. A dump never touches the disk
+  unencrypted: `pg_dump` streams into `age`.
+  - Decrypted copies for checks and restores are temporary files (mode 0600), removed on
+    exit.
+  - Unencrypted backups need `RAYHR_BACKUP_ALLOW_UNENCRYPTED=1`, for development only.
+- **Integrity:**
+  - Files are written as `.partial` and renamed once complete.
+  - Each backup gets a SHA-256 file and a JSON manifest: schema revision, exact rows per
+    table, the forced-RLS table, policy and audit-trigger counts, and the recipients.
+  - A failed run deletes its partial file.
+- **Extensions** belong to a superuser, so restores leave them out:
+  - Each one must already exist in the target database; otherwise the restore stops and
+    gives the SQL to run.
+  - `--clean` never drops them.
+- **Restore checks** (`verify FILE|latest URL`):
+  - They need an *empty* scratch database, which also stops anyone pointing a check at
+    the live one.
+  - After restoring, the check compares the copy with the manifest. Then it drops what
+    the restoring role owns in `public` and leaves extensions alone. It doesn't use
+    `DROP OWNED`, which would also revoke the role's privileges on other databases.
+- **Monitoring:**
+  - The script records each backup and check in `backup_runs`. That table holds no
+    organisation data, so it isn't under RLS, and recording never blocks a backup.
+  - `/metrics` reports the last success, its size, the last restore check and the day's
+    failures, and three alerts watch those.
+- **Retention:** 14 days, always keeping the newest 3.
+  - Records deleted from RayHR stay in backups until those backups expire. Allow for
+    that in retention and erasure notices.
+- **Limits:**
+  - Daily logical dumps give a recovery point of up to 24 hours, and they restore the
+    whole database, not one organisation.
+  - For less data loss, add point-in-time recovery (managed Postgres, pgBackRest or
+    WAL-G).
+  - To recover a single organisation, restore into a scratch database and copy its rows
+    across by hand. RayHR has no tool for that.
 
 ## Planned evolution
 - **Phase 4:** workflow models (`Workflow`, `WorkflowExecution`, steps) with idempotency

@@ -8,7 +8,7 @@
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
-| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | In progress: user and role administration, Redis rate limiting, security headers, OIDC single sign-on and observability done |
+| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | In progress: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability and backups done |
 
 ## Phase 3 progress
 - ✅ **People Management:** create and edit with change history, emergency contacts,
@@ -83,4 +83,8 @@ delivered in Phase 4 as scheduled HR jobs.
   glass.
 - ✅ **Observability:** Prometheus metrics with alert rules, worker heartbeats, liveness
   and readiness probes, optional OpenTelemetry tracing, and trace ids in the logs.
-- Next: backups and deployment.
+- ✅ **Backups:** daily `pg_dump` archives encrypted with age to public keys, with
+  checksums, manifests, retention and an optional off-site copy; weekly restore checks
+  into a scratch database; runs recorded for metrics and alerts.
+- Next: deployment. Point-in-time recovery comes from the database host or WAL archiving;
+  restoring a single organisation is later work.

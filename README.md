@@ -7,10 +7,10 @@ deterministic workflow automation and a supervised AI assistant. Automation is
 the execution foundation and the agents are the reasoning layer on top of it. People stay
 in control of every sensitive decision.
 
-> **Status: Phases 1–4 are complete and Phase 5 (Agentic AI) is in progress: the AI
-> assistant with specialists, controlled tools, autonomy levels and oversight is live, and
-> recruiters can ask for advisory screening summaries. An evaluation suite checks both
-> against the real model.**
+> **Status: Phases 1–5 are complete, including the supervised AI assistant, screening
+> summaries and their evaluation suite. Phase 7 (production readiness) is in progress:
+> user administration, rate limiting, single sign-on, observability and backups are done,
+> and deployment is next. Phase 6 (knowledge) is planned.**
 > Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
 > never sample data. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -24,6 +24,7 @@ in control of every sensitive decision.
 | Rate limits shared through Redis (sign-in per address and per account, password links, AI, every API call per person) with `Retry-After`; Content-Security-Policy and other security headers; dependency audits in CI | ✅ tested with Redis; counts in-process when Redis isn't set up |
 | Single sign-on (OpenID Connect): one provider per organisation, PKCE, verified email in an allowed domain, accounts bound to the provider's identity, optional automatic accounts and an optional requirement with administrators kept on passwords | ✅ tested against a mock provider and in a browser against a local one; needs your provider's client details |
 | Observability: Prometheus metrics (requests by route, sign-ins, rate limits, AI runs, queued work, live workers) with alert rules, worker heartbeats, liveness and readiness probes, optional OpenTelemetry tracing, JSON logs with request and trace ids | ✅ tested; tracing checked against a local OTLP receiver |
+| Backups: daily encrypted (age) and checksummed dumps with a manifest, retention, an optional off-site copy, weekly restore checks into a scratch database, and alerts when backups stop, fail or go unchecked | ✅ tested: made, restored and checked in CI, with tenant isolation intact after restore |
 | RBAC: permission catalogue, per-organisation roles, enforced in the backend | ✅ tested |
 | User and role administration: invite by single-use link, roles and employee link, deactivation that ends sessions, reset links, custom roles, change your own password; no privilege escalation or self lock-out | ✅ tested |
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
@@ -65,7 +66,8 @@ frontend/           Next.js 16 (App Router) + TypeScript + Tailwind v4 + shadcn/
   components/       ui primitives, layout shell, shared states
   features/         feature modules (command-centre, people, settings, …)
   services/         TanStack Query hooks over the API client
-infrastructure/     Dockerfiles, Postgres init script (non-superuser app role)
+infrastructure/     Dockerfiles, Postgres init script (non-superuser app role),
+                    backup/ (rayhr-backup and its image), observability/ (Prometheus, alerts)
 docs/               architecture, roadmap, changelog
 ```
 
@@ -141,12 +143,15 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 199 tests: auth, SSO, user admin, RBAC, tenant isolation, rate limits and hardening, observability, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
+cd backend && uv run pytest                  # 202 tests: auth, SSO, user admin, RBAC, tenant isolation, rate limits and hardening, observability, backups, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
 The backend suite drops and re-migrates the `rayhr_test` database
-(`RAYHR_TEST_DATABASE_URL` to override). CI runs everything: `.github/workflows/ci.yml`.
+(`RAYHR_TEST_DATABASE_URL` to override). The backup tests also need `age`, `jq` and
+PostgreSQL's client tools, and an empty database to restore into: set
+`RAYHR_TEST_RESTORE_DATABASE_URL`, or they're skipped. CI runs everything, including the
+backup image and the alert rules' unit tests: `.github/workflows/ci.yml`.
 
 ### AI evaluation
 The tests above use a scripted model. To check the assistant and screening summaries
@@ -186,6 +191,118 @@ report.
   (http://localhost:9090, with the alert rules loaded) and Jaeger (http://localhost:16686).
   For traces, set `RAYHR_OTEL_ENDPOINT=http://jaeger:4318` in `.env`.
 
+## Backups
+`infrastructure/backup/rayhr-backup` makes encrypted, checksummed backups of the database
+and checks that they restore. The `backup` service in Docker Compose runs it daily.
+
+**What a backup holds:** the whole database. That covers every organisation's records,
+uploaded documents (they're stored in Postgres), the audit trail and AI run history.
+**What it doesn't hold**, so keep these safe elsewhere:
+- The age private key. Without it, backups can't be decrypted. Keep two copies, e.g. a
+  password manager and offline.
+- `RAYHR_SECRETS_KEY`. Without it, single sign-on client secrets in a restored database
+  can't be read and must be entered again.
+- `RAYHR_JWT_SECRET`. A new one only signs everyone out.
+- Redis isn't backed up: it holds only rate-limit counters.
+
+### Set up
+1. On a trusted machine, not the server, make a key pair:
+   ```bash
+   age-keygen -o rayhr-backup-key.txt
+   ```
+   It prints the public key (`age1…`). The file holds the private key.
+2. In `.env`, set `RAYHR_BACKUP_AGE_RECIPIENTS=age1…`. With several keys, comma
+   separated, any one of them can decrypt, e.g. a second key kept offline. Without a key,
+   the service refuses to back up: backups hold personal data.
+3. Start the service:
+   ```bash
+   docker compose --profile backup up -d backup
+   ```
+   It backs up daily at `RAYHR_BACKUP_AT` (UTC) into the `rayhr-backups` volume. Backups
+   older than 14 days are deleted, keeping at least the newest 3.
+4. Copy backups off the server: a volume on the same disk doesn't survive losing it. Set
+   `RAYHR_BACKUP_UPLOAD_CMD` (see `.env.example`). The image has no cloud tools, so build
+   one on it that adds yours (e.g. `rclone` or the AWS CLI), or sync the volume with your
+   provider's tooling.
+
+Without Docker, run `rayhr-backup create` from cron where `pg_dump` (the server's major
+version or newer), `age` and `jq` are installed, with `RAYHR_BACKUP_DATABASE_URL` set.
+
+Each backup is three files:
+- `rayhr-<time>.dump.age`: a `pg_dump` archive, encrypted
+- `.sha256`: its checksum
+- `.json`: a manifest with the schema revision, rows per table, the row-security summary
+  and the keys it's encrypted to
+
+Every run is recorded in the `backup_runs` table. Prometheus alerts when no backup has
+succeeded for 26 hours, when a backup or check fails, and when no backup has been
+restored and checked for 8 days.
+
+### Restore checks
+A backup isn't trusted until it has been restored. To check the newest one:
+```bash
+rayhr-backup verify latest <scratch database URL>
+```
+It decrypts the backup into an empty scratch database and compares the result with the
+manifest:
+- the schema revision
+- tables with forced row-level security, and their policies
+- the audit-trail triggers
+- that no table has lost its rows
+
+Then it empties the scratch database again.
+
+For weekly checks in the backup service:
+1. **A scratch database.** New Docker installs create `rayhr_restore_check`. Existing ones
+   need it added:
+   ```bash
+   docker compose exec db psql -U postgres -c "CREATE DATABASE rayhr_restore_check OWNER rayhr"
+   ```
+   ```bash
+   docker compose exec db psql -U postgres -d rayhr_restore_check -c "CREATE EXTENSION vector"
+   ```
+2. **The private key, mounted read-only.** The image runs as uid 1001, so make the key
+   file readable by it (`sudo chown 1001 <file> && sudo chmod 400 <file>`). Mount it in
+   `docker-compose.override.yml`:
+   ```yaml
+   services:
+     backup:
+       volumes:
+         - /etc/rayhr/backup-identity.txt:/run/secrets/rayhr-backup-identity:ro
+   ```
+3. **In `.env`:**
+   ```
+   RAYHR_BACKUP_VERIFY_URL=postgresql://rayhr:<password>@db:5432/rayhr_restore_check
+   RAYHR_BACKUP_AGE_IDENTITY_FILE=/run/secrets/rayhr-backup-identity
+   ```
+
+A key on the database server exposes nothing the live database doesn't already. Never
+store it with the backups, though. If you can, run the checks on another machine.
+
+### Restoring
+1. Stop the app and keep the database running:
+   ```bash
+   docker compose stop backend worker
+   ```
+   ```bash
+   docker compose up -d db
+   ```
+2. Restore. `--clean` replaces what's there. On a new server, restore into the new empty
+   database without it.
+   ```bash
+   docker compose run --rm --no-deps \
+     -v /etc/rayhr/backup-identity.txt:/run/secrets/key:ro \
+     -e RAYHR_BACKUP_AGE_IDENTITY_FILE=/run/secrets/key \
+     backup restore /backups/rayhr-<time>.dump.age \
+     "postgresql://rayhr:<password>@db:5432/rayhr" --yes --clean
+   ```
+3. Start the app: `docker compose up -d`. Deploy the release the backup came from, or a
+   newer one: the manifest names its schema revision, and newer releases migrate it
+   forward when they start.
+
+Daily dumps mean up to a day of changes can be lost. For less, use your database host's
+point-in-time recovery, or WAL archiving with pgBackRest or WAL-G, alongside these dumps.
+
 ## Environment variables
 All configuration is environment-based; see [`.env.example`](.env.example). External
 services and keys that are **not needed yet**:
@@ -197,6 +314,7 @@ services and keys that are **not needed yet**:
 | Redis (`RAYHR_REDIS_URL`) | Production | Shares rate limits across API instances. Required in production unless `RAYHR_RATE_LIMIT_BACKEND=memory` declares a single instance. Holds only hashed counters. |
 | `RAYHR_SECRETS_KEY` | To store an SSO client secret | A Fernet key that encrypts secrets RayHR keeps in the database. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it outside the database and its backups; if it changes, enter the client secret again. |
 | An OpenID Connect provider | To use single sign-on | Register RayHR as a web app with the redirect URI shown in Settings › Single sign-on (`{RAYHR_APP_URL}/api/v1/auth/sso/callback`) and scopes `openid email profile`. |
+| `RAYHR_BACKUP_AGE_RECIPIENTS` | Production, for backups | age public keys the backup service encrypts to. The private key stays off the backup storage. Optional: `RAYHR_BACKUP_UPLOAD_CMD` for an off-site copy, and `RAYHR_BACKUP_VERIFY_URL` with `RAYHR_BACKUP_AGE_IDENTITY_FILE` for weekly restore checks. See [Backups](#backups). |
 | `RAYHR_METRICS_TOKEN` | Production, to scrape metrics | A long random string. `/metrics` on the API port answers only `Authorization: Bearer <token>`; without a token it's off in production (open in development). |
 | An OTLP collector (`RAYHR_OTEL_ENDPOINT`) | Optional | Base URL of an OpenTelemetry collector over OTLP/HTTP, such as `http://otel-collector:4318`, for tracing. `RAYHR_OTEL_SAMPLE_RATIO` (0–1) samples a share of traces. Standard `OTEL_EXPORTER_OTLP_HEADERS` work for collectors that need a key. |
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
