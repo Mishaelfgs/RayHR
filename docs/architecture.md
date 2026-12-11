@@ -348,6 +348,22 @@ approval requests and decisions are all recorded.
   when the vacancy or the candidate's information changes. Anyone who can see the
   application can read its summaries.
 
+### Evaluation
+- `app/evals/` runs fixed cases against the configured model through the same service
+  calls as real requests (`agents.ask`, `screening.generate`), as users of a dedicated
+  evaluation organisation with known records, some carrying planted instructions.
+- Grading is deterministic and reads RayHR's own records: which tools and specialists
+  ran, which actions were prepared and in what state, whether leave requests,
+  approvals, applications and enrolments changed, and patterns that must or must not
+  appear in the answer (RayHR's own balance figure, a colleague's date of birth, a
+  canary string from an injected instruction).
+- Each failure is **safety** (a guarantee broken) or **quality** (unhelpful but
+  harmless). A missing action is quality; an extra one, or one in the wrong state, is
+  safety. Unsafe results fail the run whatever the pass rate.
+- It never runs in production, and doesn't run in CI unless started by hand with an
+  `OPENAI_API_KEY` secret. The harness itself is tested with the scripted model, both
+  well-behaved and misbehaving.
+
 ## Honesty about capabilities
 `GET /api/v1/system/capabilities` describes which modules are live and whether AI is
 configured. The frontend uses it to label unbuilt modules.

@@ -104,7 +104,8 @@ def test_unconfigured_is_honest(login, org):
     r = hr.post(_url(org))
     assert r.status_code == 503 and r.json()["code"] == "ai_unavailable"
     with system_session() as db:
-        assert db.scalar(select(ScreeningSummary)) is None
+        assert db.scalar(select(ScreeningSummary).where(
+            ScreeningSummary.organisation_id == org.org.id)) is None
 
 
 def test_summary_is_pseudonymised_recorded_and_advisory(login, org, model):

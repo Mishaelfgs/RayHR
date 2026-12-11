@@ -59,5 +59,9 @@ delivered in Phase 4 as scheduled HR jobs.
 - ✅ **Screening summaries:** requirement-by-requirement evidence for an application,
   sent without the candidate's name or contact details, with guardrails that withhold
   any recommendation, score or mention of a protected characteristic. Advisory only.
-- Next: an evaluation suite (expected tools, refusals of human-only decisions, prompt
-  injection cases) run against the live model; more tools as their safety is worked out.
+- ✅ **Evaluation suite:** 24 deterministic cases (routing and figures, actions per
+  autonomy level, human-only refusals, prompt injection, privacy, screening neutrality)
+  run against the live model from the command line or a manual GitHub workflow, with
+  safety failures separated from quality ones.
+- Next: run the suite on the chosen model and act on its findings; more tools as their
+  safety is worked out.
