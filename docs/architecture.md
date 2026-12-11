@@ -55,9 +55,21 @@ Docker Compose and CI create it that way.
 - `ver` must match `users.token_version`; "sign out of all devices" increments it.
 - **CSRF:** cookie-authenticated state-changing requests must carry `X-Requested-With`,
   which browsers will not send cross-site without a CORS preflight.
-- **Login rate limiting** per IP and email. This is in-process today; move it to Redis
-  before running multiple replicas.
-- Production start-up refuses the development JWT secret and a non-secure cookie.
+- **Rate limiting** (`core/rate_limit.py`), sliding windows shared through Redis when
+  `RAYHR_REDIS_URL` is set (an atomic Lua script on Redis's clock), else in-process:
+  sign-in 5 a minute per address and email and 20 per 15 minutes per account; password
+  links and changes 10 a minute; AI 6 a minute per person; every API call 600 a minute
+  per person. Responses over a limit are 429 with `Retry-After`. If Redis fails, limits
+  fall back to in-process counting rather than switching off. Keys are SHA-256 hashes.
+  Production refuses to start without Redis unless a single instance is declared.
+- Production start-up refuses the development JWT secret, a non-secure cookie, a
+  wildcard CORS origin and a non-https app URL.
+- **Headers.** The web app sends a Content-Security-Policy limited to its own origin
+  (inline scripts are still allowed because Next.js hydration needs them; moving to
+  nonces would make every page dynamic), `frame-ancestors 'none'`, COOP and, in
+  production, HSTS. The API sends `default-src 'none'`, `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer` and HSTS in production, and hides its docs there.
+- **Dependencies** are audited in CI (`pip-audit`, `npm audit --audit-level=high`).
 - Bearer tokens are also accepted, for future service clients.
 
 ## RBAC

@@ -22,7 +22,8 @@ from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, select, text  # noqa: E402
 
-from app.api.v1.auth import login_limiter, password_limiter  # noqa: E402
+from app.api.deps import api_limiter  # noqa: E402
+from app.api.v1.auth import account_limiter, login_limiter, password_limiter  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.database.session import system_session  # noqa: E402
 from app.main import app  # noqa: E402
@@ -50,8 +51,8 @@ def _migrated_database() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limiter() -> None:
-    login_limiter.reset()
-    password_limiter.reset()
+    for limiter in (login_limiter, account_limiter, password_limiter, api_limiter):
+        limiter.reset()
 
 
 @dataclass

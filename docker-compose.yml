@@ -23,6 +23,18 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    # Shared rate-limit counters for every API instance.
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   backend:
     build:
       context: .
@@ -45,8 +57,11 @@ services:
       RAYHR_SMTP_PASSWORD: ${RAYHR_SMTP_PASSWORD:-}
       RAYHR_EMAIL_FROM: ${RAYHR_EMAIL_FROM:-}
       RAYHR_APP_URL: ${RAYHR_APP_URL:-http://localhost:3000}
+      RAYHR_REDIS_URL: ${RAYHR_REDIS_URL:-redis://redis:6379/0}
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"

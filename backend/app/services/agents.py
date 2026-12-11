@@ -23,6 +23,7 @@ from app.core.errors import (
     BusinessRuleError,
     NotFoundError,
     PermissionDeniedError,
+    RateLimitedError,
     ServiceUnavailableError,
 )
 from app.core.permissions import ROLE_TEMPLATES
@@ -51,7 +52,7 @@ log = logging.getLogger(__name__)
 LEVEL_ORDER = list(AutonomyLevel)
 MAX_ITEMS = 60  # model input items kept for follow-ups
 PER_MINUTE = 6
-_minute_limiter = SlidingWindowLimiter(PER_MINUTE, 60)
+_minute_limiter = SlidingWindowLimiter(PER_MINUTE, 60, name="ai")
 
 
 # --- Policy -------------------------------------------------------------------------------
@@ -136,8 +137,10 @@ def check_available(db: Session, user: User, what: str) -> PolicyView:
     if used_today(db, user.id) >= policy.daily_run_limit:
         raise BusinessRuleError(f"You've reached your organisation's limit of "
                                 f"{policy.daily_run_limit} AI requests in 24 hours")
-    if not _minute_limiter.hit(str(user.id)):
-        raise BusinessRuleError("Too many requests in a minute; wait a moment and try again")
+    decision = _minute_limiter.hit(str(user.id))
+    if not decision:
+        raise RateLimitedError("Too many AI requests in a minute; wait a moment and try again",
+                               retry_after=decision.retry_after)
     return policy
 
 

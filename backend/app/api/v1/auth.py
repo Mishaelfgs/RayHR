@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
@@ -25,12 +27,22 @@ from app.services.audit import Actor
 from app.services.auth import InvalidCredentials, authenticate, normalise_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger("rayhr.auth")
 
 _settings = get_settings()
 login_limiter = SlidingWindowLimiter(_settings.login_rate_limit_attempts,
-                                     _settings.login_rate_limit_window_seconds)
+                                     _settings.login_rate_limit_window_seconds, name="login")
+# Every attempt on one account from anywhere: guessing spread across many addresses.
+account_limiter = SlidingWindowLimiter(_settings.login_account_attempts,
+                                       _settings.login_account_window_seconds,
+                                       name="login_account")
 # Password links and password changes: per client address, generous enough for typos.
-password_limiter = SlidingWindowLimiter(10, 60)
+password_limiter = SlidingWindowLimiter(10, 60, name="password")
+
+
+def _too_many(decision, detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail=detail,
+                         headers={"Retry-After": str(decision.retry_after)})
 
 
 def _ip(request: Request) -> str:
@@ -43,9 +55,9 @@ def _require_csrf(request: Request) -> None:
 
 
 def _limit(key: str) -> None:
-    if not password_limiter.hit(key):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
-                            detail="Too many attempts. Please wait a minute.")
+    decision = password_limiter.hit(key)
+    if not decision:
+        raise _too_many(decision, "Too many attempts. Please wait a minute.")
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
@@ -72,10 +84,17 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Curren
     if not request.headers.get(CSRF_HEADER):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Missing CSRF header")
     ip = request.client.host if request.client else "unknown"
-    key = f"{ip}:{normalise_email(payload.email)}"
-    if not login_limiter.hit(key):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
-                            detail="Too many sign-in attempts. Please wait a minute.")
+    email = normalise_email(payload.email)
+    key = f"{ip}:{email}"
+    decision = login_limiter.hit(key)
+    if not decision:
+        raise _too_many(decision, "Too many sign-in attempts. Please wait a minute.")
+    decision = account_limiter.hit(email)
+    if not decision:
+        log.warning("sign-in attempts paused for an account after repeated tries",
+                    extra={"request_id": getattr(request.state, "request_id", None)})
+        raise _too_many(decision, "Too many sign-in attempts for this account. Please wait "
+                                  "a few minutes and try again.")
     with system_session() as db:
         try:
             user, token = authenticate(db, email=payload.email, password=payload.password,
@@ -85,6 +104,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Curren
             raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                                 detail="Invalid email or password") from None
         login_limiter.reset(key)
+        account_limiter.reset(email)
         _set_session_cookie(response, token)
         principal = Principal(user=user, organisation_id=user.organisation_id,
                       permissions=frozenset(user.permission_codes),

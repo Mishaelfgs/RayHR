@@ -18,6 +18,11 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -30,9 +35,14 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_test OWNER rayhr;"
       - run: uv sync --frozen
       - run: uv run ruff check app tests migrations
+      - name: Audit dependencies for known vulnerabilities
+        run: uv run pip-audit --skip-editable
       - run: uv run pytest
         env:
           RAYHR_TEST_DATABASE_URL: postgresql+psycopg://rayhr:rayhr@localhost:5432/rayhr_test
+          # Rate limits run on Redis, as in production.
+          RAYHR_REDIS_URL: redis://localhost:6379/0
+          RAYHR_TEST_REDIS_URL: redis://localhost:6379/1
 
   frontend:
     runs-on: ubuntu-latest
@@ -47,6 +57,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Audit dependencies for known vulnerabilities
+        run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build

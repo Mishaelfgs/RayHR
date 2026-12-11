@@ -2,6 +2,34 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.16.0] - 2026-12-11 - Phase 7 (part 2): shared rate limits and security hardening
+
+### Added
+- **Rate limits shared through Redis** (`RAYHR_REDIS_URL`): every API instance counts
+  against the same sliding window, using Redis's clock. Without Redis, counts stay
+  in-process as before. If Redis can't be reached, limiting carries on in-process and a
+  warning is logged; Redis is tried again after 15 seconds. Keys are hashed, so no email
+  or IP address is stored in Redis.
+- **Per-account sign-in throttle:** 20 attempts per account in 15 minutes from any
+  address (in addition to 5 a minute per address and email), so guessing spread across
+  many machines is slowed. A successful sign-in clears it.
+- **Per-person API limit:** 600 requests a minute for each signed-in person.
+- Every 429 response carries `Retry-After`. AI requests over the per-minute limit now
+  answer 429 instead of 422.
+- `GET /health` reports the rate-limit store and whether it answers.
+- Docker Compose runs Redis; CI runs the tests with Redis.
+- CI audits Python (`pip-audit`) and npm dependencies for known vulnerabilities.
+
+### Security
+- Web app: a Content-Security-Policy that allows only RayHR's own origin and blocks
+  framing, plugins and other sites' forms; `Cross-Origin-Opener-Policy`; HSTS in
+  production builds.
+- API: `Content-Security-Policy: default-src 'none'`, `Cache-Control: no-store` (responses
+  carry personal data), `Referrer-Policy: no-referrer`, cross-origin isolation headers,
+  and HSTS in production. The interactive API docs are off in production.
+- Production start-up now also refuses: no Redis without an explicit single-instance
+  choice, `*` in `RAYHR_CORS_ORIGINS`, and an `RAYHR_APP_URL` that isn't https.
+
 ## [0.15.0] - 2026-12-11 - Phase 7 (part 1): user and role administration
 
 ### Added

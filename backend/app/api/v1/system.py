@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select, text
 
 from app.api.deps import Principal, get_principal, require
+from app.core import rate_limit
 from app.database.session import SessionLocal
 from app.models import Department, Organisation
 from app.schemas.auth import OrganisationSummary
@@ -20,7 +21,10 @@ def health() -> dict:
             db.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
         db_ok = False
-    return {"status": "ok" if db_ok else "degraded", "database": "ok" if db_ok else "unreachable"}
+    limits = rate_limit.health()
+    ok = db_ok and limits["ok"]
+    return {"status": "ok" if ok else "degraded", "database": "ok" if db_ok else "unreachable",
+            "rate_limits": limits["store"] if limits["ok"] else f"{limits['store']} unreachable"}
 
 
 @router.get("/system/capabilities", response_model=Capabilities)

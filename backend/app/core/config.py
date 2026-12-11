@@ -30,8 +30,18 @@ class Settings(BaseSettings):
     access_token_ttl_minutes: int = 12 * 60
     auth_cookie_name: str = "rayhr_session"
     auth_cookie_secure: bool = False  # must be True behind HTTPS in production
-    login_rate_limit_attempts: int = 5
+    login_rate_limit_attempts: int = 5  # per address and email
     login_rate_limit_window_seconds: int = 60
+    # Per account, from any address: slows password guessing spread over many machines.
+    login_account_attempts: int = 20
+    login_account_window_seconds: int = 15 * 60
+    # Requests per signed-in person per minute, across every endpoint.
+    api_rate_limit_per_minute: int = Field(default=600, ge=10)
+
+    # Rate-limit store. "auto": Redis when RAYHR_REDIS_URL is set, else this process only.
+    # Production requires Redis unless "memory" is chosen for a single API instance.
+    redis_url: SecretStr | None = None
+    rate_limit_backend: Literal["auto", "redis", "memory"] = "auto"
     # Automation worker: seconds between passes when there was nothing to do.
     worker_poll_seconds: float = 5.0
 
@@ -70,7 +80,7 @@ class Settings(BaseSettings):
     # default: RayHR keeps its own run history, and traces would copy HR data elsewhere.
     ai_trace_export: bool = False
 
-    @field_validator("ai_api_key", "ai_base_url", "ai_model", mode="before")
+    @field_validator("ai_api_key", "ai_base_url", "ai_model", "redis_url", mode="before")
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:
         # Docker Compose passes unset variables as empty strings.
@@ -79,6 +89,12 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def rate_limit_store(self) -> Literal["redis", "memory"]:
+        if self.rate_limit_backend == "memory":
+            return "memory"
+        return "redis" if self.redis_url else "memory"
 
     def validate_for_production(self) -> None:
         if not self.is_production:
@@ -91,6 +107,16 @@ class Settings(BaseSettings):
             raise RuntimeError("RAYHR_AUTH_COOKIE_SECURE must be true in production")
         if self.email_backend == "log":
             raise RuntimeError("RAYHR_EMAIL_BACKEND=log is for development; use smtp")
+        if self.rate_limit_backend == "redis" and not self.redis_url:
+            raise RuntimeError("RAYHR_RATE_LIMIT_BACKEND=redis needs RAYHR_REDIS_URL")
+        if self.rate_limit_backend == "auto" and not self.redis_url:
+            raise RuntimeError(
+                "Set RAYHR_REDIS_URL so rate limits hold across API instances, or set "
+                "RAYHR_RATE_LIMIT_BACKEND=memory if exactly one API instance runs")
+        if "*" in self.cors_origins:
+            raise RuntimeError("RAYHR_CORS_ORIGINS can't be * when cookies are sent")
+        if not self.app_url.startswith("https://"):
+            raise RuntimeError("RAYHR_APP_URL must be an https:// address in production")
         if self.smtp_host and self.smtp_security == "none" and \
                 self.smtp_host not in ("localhost", "127.0.0.1"):
             raise RuntimeError("RAYHR_SMTP_SECURITY=none is only allowed for a local relay")

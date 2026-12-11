@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.rate_limit import SlidingWindowLimiter
 from app.core.security import decode_access_token
 from app.database.session import SessionLocal
 from app.models import User
@@ -28,6 +29,9 @@ class Principal:
 
     def can(self, permission: str) -> bool:
         return permission in self.permissions
+
+
+api_limiter = SlidingWindowLimiter(get_settings().api_rate_limit_per_minute, 60, name="api")
 
 
 def _unauthorized(detail: str = "Not authenticated") -> HTTPException:
@@ -81,6 +85,11 @@ def get_principal(request: Request, db: Session = Depends(get_tenant_db)) -> Pri
         or user.token_version != claims["ver"]
     ):
         raise _unauthorized("Invalid or expired session")
+    decision = api_limiter.hit(str(user.id))
+    if not decision:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="Too many requests. Please slow down and try again shortly.",
+                            headers={"Retry-After": str(decision.retry_after)})
 
     actor = Actor(
         type=ActorType.USER, id=user.id, label=user.full_name, organisation_id=org_id,
