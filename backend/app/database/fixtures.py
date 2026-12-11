@@ -229,7 +229,10 @@ def seed_people_and_leave(db, org: Organisation) -> bool:
     for code, name, days, tracks, paid, approval, colour in LEAVE_TYPES:
         db.add(LeaveType(organisation_id=org.id, code=code, name=name,
                          annual_entitlement_days=days, tracks_balance=tracks, is_paid=paid,
-                         requires_approval=approval, colour=colour))
+                         requires_approval=approval, colour=colour,
+                         # Annual leave: up to 5 unused days carry over, used by 31 March.
+                         carry_over_max_days=5 if code == "AL" else 0,
+                         carry_over_expiry_month=3 if code == "AL" else None))
     for d, name in UK_HOLIDAYS:
         db.add(PublicHoliday(organisation_id=org.id, holiday_date=date.fromisoformat(d),
                              name=name))

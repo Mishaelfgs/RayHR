@@ -21,12 +21,13 @@ import {
 import type { AutomationCatalogue, Workflow } from "@/types/api";
 import { WorkflowBuilder } from "./builder";
 import { EmailLog } from "./email-log";
+import { JobsPanel } from "./jobs-panel";
 import { RUN_STATUS, RUN_STATUSES, RunStatusBadge, TRIGGER_ICON, describeStep, describeTrigger, formatDateTime, relative } from "./labels";
 import { RunDrawer, RunNowDialog } from "./run-drawer";
 
-type Tab = "workflows" | "runs" | "email";
+type Tab = "workflows" | "runs" | "jobs" | "email";
 const TABS: { key: Tab; label: string }[] = [
-  { key: "workflows", label: "Workflows" }, { key: "runs", label: "Run history" }, { key: "email", label: "Email" },
+  { key: "workflows", label: "Workflows" }, { key: "runs", label: "Run history" }, { key: "jobs", label: "Scheduled jobs" }, { key: "email", label: "Email" },
 ];
 
 export function AutomationPage() {
@@ -82,13 +83,14 @@ export function AutomationPage() {
         ))}
       </div>
       <div className="border-b" role="tablist">
-        <div className="-mb-px flex gap-1">
+        <div className="-mb-px flex gap-1 overflow-x-auto">
           {TABS.map(({ key: t, label }) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => go(t)}
-                    className={cn("border-b-2 px-3 py-2 text-sm transition-colors",
+                    className={cn("border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors",
                       tab === t ? "border-primary text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent")}>
               {label}
               {t === "email" && !!s?.emails_failed_7d && <Badge variant="destructive" className="ml-1.5">{s.emails_failed_7d}</Badge>}
+              {t === "jobs" && !!s?.jobs_failed && <Badge variant="destructive" className="ml-1.5">{s.jobs_failed}</Badge>}
             </button>
           ))}
         </div>
@@ -96,6 +98,8 @@ export function AutomationPage() {
       {tab === "workflows" ? (
         <Workflows manage={manage} catalogue={catalogue.data} onEdit={setEditing} onRun={setRunning}
                    onHistory={(w) => go("runs", { workflow: w.id })} />
+      ) : tab === "jobs" ? (
+        <JobsPanel manage={manage} />
       ) : tab === "email" ? (
         <EmailLog manage={manage} />
       ) : (

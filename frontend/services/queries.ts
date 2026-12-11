@@ -5,6 +5,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "@/lib/api";
 import type {
   AckStatus,
+  JobInfo,
+  JobRun,
   EmailDeliveryStatus,
   EmailMessage,
   DocTemplate,
@@ -231,6 +233,18 @@ export function useUpdateEmployee(id: string) {
   return useMutation({
     mutationFn: (body: EmployeeWrite) => api.patch<EmployeeDetail>(`/employees/${id}`, body),
     onSuccess: () => invalidatePeople(qc),
+  });
+}
+
+export function useCancelTermination(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { reason: string }) => api.post<EmployeeDetail>(`/employees/${id}/termination/cancel`, body),
+    onSuccess: (emp) => {
+      qc.setQueryData(keys.employee(id), emp);
+      qc.invalidateQueries({ queryKey: keys.history(id) });
+      qc.invalidateQueries({ queryKey: keys.activity });
+    },
   });
 }
 
@@ -1097,5 +1111,27 @@ export function useUpdatePreferences() {
     },
     onError: (_e, _b, ctx) => { if (ctx?.previous) qc.setQueryData(keys.me, ctx.previous); },
     onSuccess: (me) => qc.setQueryData(keys.me, me),
+  });
+}
+
+// --- Scheduled HR jobs ---------------------------------------------------------------
+
+export const useJobs = (enabled = true) =>
+  useQuery({ queryKey: ["automation", "jobs"], queryFn: () => api.get<JobInfo[]>("/automation/jobs"), enabled, refetchInterval: 30_000 });
+
+export const useJobRuns = (params: { job?: string; status?: string; page?: number }, enabled = true) =>
+  useQuery({
+    queryKey: ["automation", "job-runs", params],
+    queryFn: () => api.get<Page<JobRun>>("/automation/jobs/runs", { ...params, page_size: 25 }),
+    enabled,
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+  });
+
+export function useRetryJobRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<JobRun>(`/automation/jobs/runs/${id}/retry`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["automation"] }),
   });
 }

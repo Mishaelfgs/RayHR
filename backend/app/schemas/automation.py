@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.models.enums import WorkflowRunStatus, WorkflowStepStatus, WorkflowTrigger
+from app.models.enums import JobRunStatus, WorkflowRunStatus, WorkflowStepStatus, WorkflowTrigger
 from app.schemas.common import ORMModel
 
 # --- Definitions --------------------------------------------------------------------------
@@ -221,6 +221,29 @@ class AutomationSummary(BaseModel):
     queued: int
     next_scheduled_at: datetime | None
     stalled: int = Field(description="Runs due more than 2 minutes ago that no worker picked up")
+    jobs_failed: int = Field(description="Scheduled job runs that failed and await a retry")
     email_mode: Literal["smtp", "log", "not_configured"]
     emails_sent_7d: int
     emails_failed_7d: int
+
+
+class JobRunRead(ORMModel):
+    id: uuid.UUID
+    job_key: str
+    period: str
+    status: JobRunStatus
+    attempts: int
+    started_at: datetime
+    finished_at: datetime | None
+    next_attempt_at: datetime | None
+    summary: str | None
+    details: dict
+    error: str | None
+
+
+class JobInfo(BaseModel):
+    key: str
+    label: str
+    description: str
+    cadence: str
+    last_run: JobRunRead | None

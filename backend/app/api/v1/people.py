@@ -22,6 +22,7 @@ from app.schemas.people import (
     PositionCreate,
     PositionRead,
     PositionUpdate,
+    TerminationCancel,
     TerminationRequest,
 )
 from app.services import lifecycle, people
@@ -115,6 +116,17 @@ def request_termination(
     approval = lifecycle.request_termination(request.state.db, principal.actor, employee_id,
                                              payload)
     return ApprovalRead.model_validate(approval)
+
+
+@employees_router.post("/{employee_id}/termination/cancel", response_model=EmployeeDetail)
+def cancel_termination(
+    employee_id: uuid.UUID, payload: TerminationCancel, request: Request,
+    principal: Principal = Depends(require("employees.terminate")),
+) -> EmployeeDetail:
+    """Withdraws a scheduled last day before employment has ended."""
+    emp = lifecycle.cancel_scheduled_termination(request.state.db, principal.actor,
+                                                 employee_id, payload.reason)
+    return EmployeeDetail.model_validate(emp)
 
 
 @employees_router.get("/{employee_id}/history", response_model=list[EmployeeEventRead])

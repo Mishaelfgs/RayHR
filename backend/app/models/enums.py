@@ -53,6 +53,8 @@ class EmployeeEventType(enum.StrEnum):
     MANAGER_CHANGE = "manager_change"
     STATUS_CHANGE = "status_change"
     TERMINATION_REQUESTED = "termination_requested"
+    TERMINATION_SCHEDULED = "termination_scheduled"
+    TERMINATION_CANCELLED = "termination_cancelled"
     TERMINATED = "terminated"
 
 
@@ -207,3 +209,21 @@ class EmailStatus(enum.StrEnum):
     LOGGED = "logged"  # written to the worker log in development, not delivered
     FAILED = "failed"
     SKIPPED = "skipped"  # email delivery isn't configured
+
+
+class LeaveAccrual(enum.StrEnum):
+    UPFRONT = "upfront"  # the year's (pro-rated) entitlement is available from 1 January
+    MONTHLY = "monthly"  # entitlement builds up day by day, counted to the end of each month
+
+
+class LeaveAdjustmentKind(enum.StrEnum):
+    MANUAL = "manual"
+    CARRY_OVER_IN = "carry_over_in"  # unused days brought into the new year
+    CARRY_OVER_OUT = "carry_over_out"  # the same days taken out of the old year
+    CARRY_OVER_EXPIRED = "carry_over_expired"  # carried days not used by the deadline
+
+
+class JobRunStatus(enum.StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"

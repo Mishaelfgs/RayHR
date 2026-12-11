@@ -192,7 +192,7 @@ export interface EmployeeWrite {
 
 export type EmployeeEventType =
   | "hired" | "job_change" | "department_change" | "position_change" | "manager_change"
-  | "status_change" | "termination_requested" | "terminated";
+  | "status_change" | "termination_requested" | "termination_scheduled" | "termination_cancelled" | "terminated";
 
 export interface EmployeeEvent {
   id: string;
@@ -241,7 +241,13 @@ export interface LeaveType {
   requires_approval: boolean;
   is_active: boolean;
   colour: string | null;
+  accrual: LeaveAccrual;
+  carry_over_max_days: number;
+  carry_over_expiry_month: number | null;
 }
+
+export type LeaveAccrual = "upfront" | "monthly";
+export type LeaveAdjustmentKind = "manual" | "carry_over_in" | "carry_over_out" | "carry_over_expired";
 
 export interface LeaveTypeMini {
   id: string;
@@ -260,7 +266,9 @@ export interface LeaveBalance {
   leave_type: LeaveTypeMini;
   year: number;
   tracks_balance: boolean;
+  accrual: LeaveAccrual;
   entitlement: number | null;
+  accrued: number | null;
   adjustments: number;
   taken: number;
   pending: number;
@@ -309,6 +317,7 @@ export interface LeaveAdjustment {
   year: number;
   days: number;
   reason: string;
+  kind: LeaveAdjustmentKind;
   created_by_label: string;
   created_at: string;
 }
@@ -908,6 +917,7 @@ export interface AutomationSummary {
   queued: number;
   next_scheduled_at: string | null;
   stalled: number;
+  jobs_failed: number;
   email_mode: EmailMode;
   emails_sent_7d: number;
   emails_failed_7d: number;
@@ -933,4 +943,30 @@ export interface EmailMessage {
   last_error: string | null;
   sent_at: string | null;
   created_at: string;
+}
+
+// ---- Scheduled HR jobs (Phase 4) ----------------------------------------------------
+
+export type JobRunStatus = "running" | "succeeded" | "failed";
+
+export interface JobRun {
+  id: string;
+  job_key: string;
+  period: string;
+  status: JobRunStatus;
+  attempts: number;
+  started_at: string;
+  finished_at: string | null;
+  next_attempt_at: string | null;
+  summary: string | null;
+  details: Record<string, unknown>;
+  error: string | null;
+}
+
+export interface JobInfo {
+  key: string;
+  label: string;
+  description: string;
+  cadence: string;
+  last_run: JobRun | null;
 }

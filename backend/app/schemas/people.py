@@ -138,6 +138,10 @@ class TerminationRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=2000)
 
 
+class TerminationCancel(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+
 class EmployeeEventRead(ORMModel):
     id: uuid.UUID
     event_type: str

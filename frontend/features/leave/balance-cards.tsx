@@ -36,7 +36,8 @@ function BalanceCard({ b }: { b: LeaveBalance }) {
       </Card>
     );
   }
-  const total = (b.entitlement ?? 0) + b.adjustments;
+  const monthly = b.accrual === "monthly";
+  const total = (b.accrued ?? b.entitlement ?? 0) + b.adjustments;
   const pct = (n: number) => (total > 0 ? Math.min(100, (n / total) * 100) : 0);
   return (
     <Card className="p-4">
@@ -44,7 +45,7 @@ function BalanceCard({ b }: { b: LeaveBalance }) {
         <span className="size-2.5 rounded-full" style={{ background: colour }} aria-hidden />{b.leave_type.name}
       </p>
       <p className="mt-3 text-2xl font-semibold tabular-nums">{formatDays(b.available)}</p>
-      <p className="text-muted-foreground text-xs">available of {formatDays(total)} in {b.year}</p>
+      <p className="text-muted-foreground text-xs">available of {formatDays(total)} {monthly ? "accrued so far" : "in"} {monthly ? `in ${b.year}` : b.year}</p>
       {/* Stacked meter: taken, then pending, remainder is available. */}
       <div className="bg-muted mt-3 flex h-2 overflow-hidden rounded-full" role="img"
            aria-label={`${b.taken} taken, ${b.pending} pending, ${b.available} available of ${total}`}>
@@ -56,7 +57,13 @@ function BalanceCard({ b }: { b: LeaveBalance }) {
         <div><dt>Pending</dt><dd className="text-foreground tabular-nums">{b.pending}</dd></div>
         <div><dt>Adjusted</dt><dd className="text-foreground tabular-nums">{b.adjustments > 0 ? "+" : ""}{b.adjustments}</dd></div>
       </dl>
-      {b.entitlement !== null && <p className="text-muted-foreground mt-2 text-[11px]">Entitlement {b.entitlement} (pro-rated to employment dates)</p>}
+      {b.entitlement !== null && (
+        <p className="text-muted-foreground mt-2 text-[11px]">
+          {monthly
+            ? <>Builds up monthly: {b.accrued} of {b.entitlement} for the year, counted to the end of this month (pro-rated to employment dates)</>
+            : <>Entitlement {b.entitlement} (pro-rated to employment dates)</>}
+        </p>
+      )}
     </Card>
   );
 }

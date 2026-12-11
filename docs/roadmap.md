@@ -5,7 +5,7 @@
 | 1 Foundation | Monorepo, backend, frontend, Postgres, auth, RBAC, tenant isolation, app shell, navigation | ✅ Done |
 | 2 Command Centre | Overview KPIs, approval centre, activity feed, AI command interface, workforce charts | ✅ Done on live data. Agent and automation panels show "not enabled" until Phases 4–5 |
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
-| 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ⏳ Engine, triggers, approval steps, retries, monitoring, the Studio and email delivery done; scheduled HR jobs next |
+| 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | Planned |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | Planned |
@@ -32,8 +32,8 @@
   letter templates that generate PDFs. Versioning, e-signature, approval-gated issuing
   and object storage (Phase 7) are later work; document ingestion for AI is Phase 6.
 
-Deferred to Phase 4 (needs the scheduler): future-dated terminations, leave accrual
-schedules and carry-over automation.
+Future-dated terminations, leave accrual and carry-over, deferred from Phase 3, were
+delivered in Phase 4 as scheduled HR jobs.
 
 ## Phase 4 detail
 
@@ -42,8 +42,9 @@ schedules and carry-over automation.
   worker with retries and back-off; run history with step detail; starter templates.
 - ✅ **Email delivery:** an outbox and SMTP sender for approval and workflow
   notifications, with retries, a delivery log, per-person preferences and a test email.
-- ⏳ **Scheduled HR jobs:** future-dated terminations, leave accrual and carry-over, run
-  by the same worker.
+- ✅ **Scheduled HR jobs:** future-dated terminations (up to a year ahead, withdrawable),
+  yearly carry-over with a per-type cap and expiry month, and monthly accrual, run once
+  per period by the same worker with history, retry and failure alerts.
 - Later: more step types once they can be made safe (e.g. creating a task or a
   document from a template, always through an approval), visual canvas, and Temporal if
   workflows outgrow the Postgres engine.

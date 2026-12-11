@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Lock, Mail, MapPin, MoreHorizontal, Pencil, ShieldAlert } from "lucide-react";
+import { ArrowLeft, CalendarClock, Lock, Mail, MapPin, MoreHorizontal, Pencil, ShieldAlert, Undo2 } from "lucide-react";
 
 import { EmptyState, ErrorState } from "@/components/common/states";
 import { EmploymentStatusBadge } from "@/components/common/status-badges";
@@ -18,7 +18,7 @@ import { cn, formatDate, humanize } from "@/lib/utils";
 import { useEmployee, useMe } from "@/services/queries";
 import { EmployeeFormDialog } from "./employee-form";
 import { DirectReports, EmergencyContacts, EmployeeLeave, HistoryTimeline } from "./profile-sections";
-import { TerminationDialog } from "./termination-dialog";
+import { CancelTerminationDialog, TerminationDialog } from "./termination-dialog";
 import type { EmployeeDetail } from "@/types/api";
 
 const TABS = [
@@ -51,6 +51,7 @@ export function EmployeeProfile({ id }: { id: string }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("overview");
   const [editOpen, setEditOpen] = useState(false);
   const [termOpen, setTermOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
 
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-32 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div>;
   if (error) {
@@ -64,7 +65,9 @@ export function EmployeeProfile({ id }: { id: string }) {
   const active = TABS.find((t) => t.key === tab)!;
   const terminated = e.employment_status === "terminated";
   const canEdit = can(me, "employees.write") && !terminated;
-  const canTerminate = can(me, "employees.terminate") && !terminated;
+  const leaving = !terminated && !!e.termination_date;
+  const canTerminate = can(me, "employees.terminate") && !terminated && !leaving;
+  const canWithdraw = can(me, "employees.terminate") && leaving;
   const isSelf = me?.employee_id === e.id;
   // Leave is visible to the employee, their manager chain (backend-scoped) and HR.
   const canSeeLeave = isSelf || can(me, "leave.read_all") || e.manager?.id === me?.employee_id;
@@ -106,6 +109,16 @@ export function EmployeeProfile({ id }: { id: string }) {
             </div>
           )}
         </div>
+        {leaving && (
+          <div className="border-warning/60 bg-warning/8 mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border px-3 py-2 text-xs">
+            <CalendarClock className="text-warning size-4 shrink-0" />
+            <p className="min-w-56 flex-1">
+              <span className="font-medium">Leaving: last day {formatDate(e.termination_date!)}.</span>{" "}
+              <span className="text-muted-foreground">Employment ends automatically the night after, and their sign-in is switched off.</span>
+            </p>
+            {canWithdraw && <Button size="sm" variant="outline" onClick={() => setWithdrawOpen(true)}><Undo2 /> Withdraw</Button>}
+          </div>
+        )}
         {terminated && (
           <p className="text-muted-foreground bg-muted/60 mt-4 rounded-md px-3 py-2 text-xs">
             Employment ended{e.termination_date ? ` on ${formatDate(e.termination_date)}` : ""}. This record is read-only.
@@ -140,6 +153,7 @@ export function EmployeeProfile({ id }: { id: string }) {
       </Card>
       {canEdit && <EmployeeFormDialog open={editOpen} onOpenChange={setEditOpen} employee={e} />}
       {canTerminate && <TerminationDialog employee={e} open={termOpen} onOpenChange={setTermOpen} />}
+      {canWithdraw && <CancelTerminationDialog employee={e} open={withdrawOpen} onOpenChange={setWithdrawOpen} />}
     </div>
   );
 }

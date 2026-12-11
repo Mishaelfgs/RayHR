@@ -32,7 +32,8 @@ in control of every sensitive decision.
 | Performance: review cycles, goals with check-ins, self-assessment → manager review → acknowledgement, with human-only ratings and private drafts | ✅ tested; calibration and 360 feedback are planned |
 | Learning: course catalogue, self-enrolment and assignment, completions verified by the line manager or HR, certificate expiry, mandatory-training compliance with bulk assignment | ✅ tested; skills tracking and learning paths are planned |
 | Documents: employee records and company documents with four visibility levels, checked uploads, audited downloads, read acknowledgements, expiry tracking, and letter templates that generate PDFs from the employee record | ✅ tested; versioning, e-signature and approval-gated issuing are planned |
-| Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested; scheduled HR jobs (accrual, future-dated terminations) are next |
+| Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested |
+| Scheduled HR jobs run by the worker: future-dated terminations end on the day after the last day, unused leave carries over each 1 January up to each type's limit and expires at its deadline; monthly leave accrual; job history with retry and failure alerts | ✅ tested |
 | Email delivery: approval requests and decisions, workflow failure alerts and workflow steps set to email are sent over SMTP by the worker, with retries, a delivery log in the Studio, a per-person on/off setting and a test email | ✅ tested against a local SMTP server; needs your SMTP settings to send |
 | Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing and AI screening are planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
@@ -96,7 +97,7 @@ uv sync
 uv run alembic upgrade head
 uv run python -m app.database.fixtures      # optional: labelled development data
 uv run uvicorn app.main:app --reload --port 8000
-uv run python -m app.automation.worker       # in a second terminal: runs workflows, sends email
+uv run python -m app.automation.worker       # in a second terminal: runs workflows and scheduled jobs, sends email
 ```
 Workflow runs only move while the worker is running. The Automation Studio warns when
 runs are due and no worker has picked them up.
@@ -132,7 +133,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 112 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, recruitment, performance
+cd backend && uv run pytest                  # 121 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```

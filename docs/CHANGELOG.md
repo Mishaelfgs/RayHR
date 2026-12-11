@@ -2,6 +2,32 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.10.0] - 2026-12-11 - Phase 4 (part 3): Scheduled HR jobs
+
+### Added
+- **Scheduled jobs** run by the worker, once per period per organisation, in its time
+  zone: *End employment after the last day* (daily), *Carry over unused leave* (1
+  January) and *Expire unused carried-over leave* (monthly). Failed runs retry with
+  back-off; after five attempts HR managers are alerted.
+- **Future-dated terminations:** a last day up to a year ahead. On approval the record
+  shows "Leaving" with the date, the history shows the scheduled end, and the
+  `employee.leaving` event can start workflows. HR can withdraw it
+  (`POST /employees/{id}/termination/cancel`).
+- **Leave balance rules** per leave type: allowance available upfront or built up
+  monthly, days carried over (cap) and the month by which carried days must be used.
+  Balances show what has accrued so far; automatic adjustments are labelled.
+- **Automation Studio › Scheduled jobs:** what each job does and its last run, job
+  history with filters and retry for failed runs (`GET /automation/jobs`,
+  `GET /automation/jobs/runs`, `POST /automation/jobs/runs/{id}/retry`). The Command
+  Centre panel counts failed job runs.
+- Migration `0010`: `scheduled_job_runs` (with RLS), leave type balance rules,
+  adjustment kinds and the new employee event types.
+
+### Changed
+- Terminations can be dated up to a year ahead (previously today or earlier).
+- The development Annual leave type carries up to 5 days, to be used by the end of March.
+- The Automation Studio tab bar scrolls on narrow screens.
+
 ## [0.9.0] - 2026-12-11 - Phase 4 (part 2): Email delivery
 
 ### Added

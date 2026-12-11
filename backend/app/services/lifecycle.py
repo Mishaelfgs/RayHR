@@ -6,7 +6,7 @@ approval, and only an authorised human decision ends employment.
 """
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -172,6 +172,14 @@ def direct_reports(db: Session, org_id: uuid.UUID, employee_id: uuid.UUID) -> li
 
 # --- Termination (approval-gated) -------------------------------------------------------
 
+MAX_NOTICE = timedelta(days=366)
+
+
+def org_today(db: Session, org_id: uuid.UUID) -> date:
+    from app.services.attendance import local_date, org_tz
+    return local_date(datetime.now(UTC), org_tz(db, org_id))
+
+
 def request_termination(db: Session, actor: Actor, employee_id: uuid.UUID,
                         data: TerminationRequest) -> Approval:
     emp = get_employee(db, actor.organisation_id, employee_id)
@@ -179,10 +187,8 @@ def request_termination(db: Session, actor: Actor, employee_id: uuid.UUID,
         raise BusinessRuleError("Employment has already ended")
     if data.termination_date < emp.hire_date:
         raise BusinessRuleError("Termination date cannot be before the hire date")
-    if data.termination_date > date.today():
-        raise BusinessRuleError(
-            "Future-dated terminations need the workflow scheduler (Phase 4); "
-            "record the termination on or after the last working day")
+    if data.termination_date > org_today(db, actor.organisation_id) + MAX_NOTICE:
+        raise BusinessRuleError("The last day can be at most a year ahead")
     pending = db.scalar(select(func.count()).select_from(Approval).where(
         Approval.organisation_id == actor.organisation_id,
         Approval.approval_type == TERMINATION_APPROVAL, Approval.subject_id == emp.id,
@@ -206,34 +212,93 @@ def request_termination(db: Session, actor: Actor, employee_id: uuid.UUID,
 
 @register_decision_handler(TERMINATION_APPROVAL)
 def _apply_termination(db: Session, approval: Approval, actor: Actor) -> None:
+    """An approved termination ends employment at once if the last day has arrived or
+    passed; otherwise it is scheduled and the `terminations` job ends it the night after
+    the last day."""
     if approval.status != ApprovalStatus.APPROVED:
         return
     emp = get_employee(db, approval.organisation_id, approval.subject_id)
     if emp.employment_status == EmploymentStatus.TERMINATED:
         raise BusinessRuleError("Employment has already ended")
     end = date.fromisoformat(approval.payload["termination_date"])
+    # Leave after the last day is withdrawn now, whether or not the end is scheduled
+    # (imported lazily: leave depends on people).
+    from app.services.leave import cancel_leave_after
+    cancelled = cancel_leave_after(db, actor, emp, end)
+    if end <= org_today(db, emp.organisation_id):
+        finalise_termination(db, actor, emp, end,
+                             f"Employment ended (approved by {actor.label})",
+                             leave_cancelled=cancelled)
+        return
+    emp.termination_date = end
+    record_event(db, actor, emp, EmployeeEventType.TERMINATION_SCHEDULED,
+                 f"Last day set to {end:%d %b %Y} (approved by {actor.label})", end,
+                 {"approval_id": str(approval.id)})
+    audit.record(db, actor, action="employee.termination_scheduled", category="people",
+                 entity_type="employee", entity_id=emp.id,
+                 summary=f"Employment of {emp.full_name} ends after {end:%d %b %Y}",
+                 details={"termination_date": end.isoformat(),
+                          "leave_requests_cancelled": cancelled})
+    emit(db, actor, "employee.leaving", employee=emp,
+         extra={"termination.date": fmt_date(end)})
+
+
+def finalise_termination(db: Session, actor: Actor, emp: Employee, end: date, summary: str,
+                         leave_cancelled: int = 0) -> None:
+    """End employment: status, history, access and leave. Used on approval and by the
+    scheduled job. The caller commits."""
     previous = emp.employment_status.value
     emp.employment_status = EmploymentStatus.TERMINATED
     emp.termination_date = end
-    record_event(db, actor, emp, EmployeeEventType.TERMINATED,
-                 f"Employment ended (approved by {actor.label})", end,
+    record_event(db, actor, emp, EmployeeEventType.TERMINATED, summary, end,
                  {"employment_status": {"from": previous, "to": "terminated"}})
     # Revoke system access for the leaver's linked account.
     user = db.scalar(select(User).where(User.employee_id == emp.id))
     if user and user.is_active:
         user.is_active = False
         user.token_version += 1
-    # Withdraw leave that falls after the last day (imported lazily: leave depends on people).
     from app.services.leave import cancel_leave_after
-    cancelled = cancel_leave_after(db, actor, emp, end)
+    leave_cancelled += cancel_leave_after(db, actor, emp, end)
     audit.record(db, actor, action="employee.terminated", category="people",
                  entity_type="employee", entity_id=emp.id,
                  summary=f"Employment ended for {emp.full_name}",
                  details={"termination_date": end.isoformat(),
                           "account_deactivated": bool(user),
-                          "leave_requests_cancelled": cancelled})
+                          "leave_requests_cancelled": leave_cancelled})
     emit(db, actor, "employee.terminated", employee=emp,
          extra={"termination.date": fmt_date(end)})
+
+
+def cancel_scheduled_termination(db: Session, actor: Actor, employee_id: uuid.UUID,
+                                 reason: str) -> Employee:
+    """Withdraw a scheduled last day before it is reached. Leave already withdrawn is not
+    restored."""
+    emp = get_employee(db, actor.organisation_id, employee_id)
+    if emp.employment_status == EmploymentStatus.TERMINATED:
+        raise BusinessRuleError("Employment has already ended")
+    if not emp.termination_date:
+        raise BusinessRuleError("No last day is scheduled for this employee")
+    end = emp.termination_date
+    emp.termination_date = None
+    record_event(db, actor, emp, EmployeeEventType.TERMINATION_CANCELLED,
+                 f"Scheduled last day ({end:%d %b %Y}) withdrawn: {reason}",
+                 # Dated at the end it cancels, so the history lists it above that end.
+                 end, {"termination_date": end.isoformat()})
+    audit.record(db, actor, action="employee.termination_cancelled", category="people",
+                 entity_type="employee", entity_id=emp.id,
+                 summary=f"Withdrew the scheduled end of employment for {emp.full_name} "
+                         f"({end:%d %b %Y}): {reason}"[:1000])
+    db.commit()
+    db.refresh(emp)
+    return emp
+
+
+def due_terminations(db: Session, org_id: uuid.UUID, today: date) -> list[Employee]:
+    return list(db.scalars(select(Employee).where(
+        Employee.organisation_id == org_id,
+        Employee.employment_status != EmploymentStatus.TERMINATED,
+        Employee.termination_date.is_not(None), Employee.termination_date < today,
+    ).order_by(Employee.termination_date)).unique())
 
 
 # --- Emergency contacts -----------------------------------------------------------------

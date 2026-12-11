@@ -22,13 +22,23 @@ from app.automation.engine import (
 )
 from app.core.config import get_settings
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
-from app.models import EmailMessage, Employee, User, Workflow, WorkflowRun, WorkflowStepRun
-from app.models.enums import EmailStatus, WorkflowRunStatus, WorkflowTrigger
+from app.models import (
+    EmailMessage,
+    Employee,
+    ScheduledJobRun,
+    User,
+    Workflow,
+    WorkflowRun,
+    WorkflowStepRun,
+)
+from app.models.enums import EmailStatus, JobRunStatus, WorkflowRunStatus, WorkflowTrigger
 from app.schemas.automation import (
     AutomationSummary,
     Catalogue,
     EventInfo,
     FieldInfo,
+    JobInfo,
+    JobRunRead,
     Option,
     WorkflowInput,
 )
@@ -368,9 +378,61 @@ def summary(db: Session, actor: Actor) -> AutomationSummary:
                                              WorkflowRunStatus.WAITING]),
                      WorkflowRun.waiting_approval_id.is_(None),
                      WorkflowRun.next_attempt_at < now - timedelta(minutes=2)),
+        jobs_failed=db.scalar(select(func.count()).where(
+            ScheduledJobRun.organisation_id == org,
+            ScheduledJobRun.status == JobRunStatus.FAILED)) or 0,
         email_mode=get_settings().email_mode,
         emails_sent_7d=db.scalar(select(func.count()).where(
             EmailMessage.organisation_id == org, EmailMessage.created_at >= week,
             EmailMessage.status.in_([EmailStatus.SENT, EmailStatus.LOGGED]))) or 0,
         emails_failed_7d=email_service.failed_since(db, org, week),
     )
+
+
+# --- Scheduled HR jobs --------------------------------------------------------------------
+
+def list_jobs(db: Session, actor: Actor) -> list[JobInfo]:
+    from app.automation.jobs import JOBS
+    out = []
+    for job in JOBS.values():
+        last = db.scalar(select(ScheduledJobRun).where(
+            ScheduledJobRun.organisation_id == actor.organisation_id,
+            ScheduledJobRun.job_key == job.key,
+        ).order_by(ScheduledJobRun.started_at.desc()).limit(1))
+        out.append(JobInfo(key=job.key, label=job.label, description=job.description,
+                           cadence=job.cadence,
+                           last_run=JobRunRead.model_validate(last) if last else None))
+    return out
+
+
+def list_job_runs(db: Session, actor: Actor, *, job_key: str | None,
+                  status: JobRunStatus | None, page: int,
+                  page_size: int) -> tuple[list[ScheduledJobRun], int]:
+    stmt = select(ScheduledJobRun).where(
+        ScheduledJobRun.organisation_id == actor.organisation_id)
+    if job_key:
+        stmt = stmt.where(ScheduledJobRun.job_key == job_key)
+    if status:
+        stmt = stmt.where(ScheduledJobRun.status == status)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    items = list(db.scalars(stmt.order_by(ScheduledJobRun.started_at.desc())
+                            .offset((page - 1) * page_size).limit(page_size)))
+    return items, total
+
+
+def retry_job_run(db: Session, actor: Actor, run_id: uuid.UUID) -> ScheduledJobRun:
+    run = db.scalar(select(ScheduledJobRun).where(
+        ScheduledJobRun.id == run_id,
+        ScheduledJobRun.organisation_id == actor.organisation_id).with_for_update())
+    if not run:
+        raise NotFoundError("Job run not found")
+    if run.status != JobRunStatus.FAILED:
+        raise BusinessRuleError("Only failed job runs can be retried")
+    run.attempts = 0
+    run.next_attempt_at = now_utc()
+    audit.record(db, actor, action="job.retried", category="automation",
+                 entity_type="scheduled_job_run", entity_id=run.id,
+                 summary=f"Retried scheduled job {run.job_key} for {run.period}")
+    db.commit()
+    db.refresh(run)
+    return run

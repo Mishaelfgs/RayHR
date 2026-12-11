@@ -3,8 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  ArrowRightLeft, Building2, CalendarDays, Contact, Pencil, Plus, ShieldAlert, Star, Trash2, UserCheck, UserMinus,
-  UserPlus, Users, type LucideIcon,
+  ArrowRightLeft, Building2, CalendarClock, CalendarDays, Contact, Pencil, Plus, ShieldAlert, Star, Trash2, UserCheck, UserMinus,
+  Undo2, UserPlus, Users, type LucideIcon,
 } from "lucide-react";
 
 import { EmptyState, ErrorState } from "@/components/common/states";
@@ -33,6 +33,8 @@ const EVENT_ICONS: Record<EmployeeEventType, LucideIcon> = {
   manager_change: Users,
   status_change: UserCheck,
   termination_requested: ShieldAlert,
+  termination_scheduled: CalendarClock,
+  termination_cancelled: Undo2,
   terminated: UserMinus,
 };
 
@@ -45,7 +47,7 @@ export function HistoryTimeline({ employeeId }: { employeeId: string }) {
     <ol className="relative space-y-5 border-l pl-6">
       {q.data.map((ev) => {
         const Icon = EVENT_ICONS[ev.event_type] ?? Pencil;
-        const danger = ev.event_type === "terminated" || ev.event_type === "termination_requested";
+        const danger = ["terminated", "termination_requested", "termination_scheduled"].includes(ev.event_type);
         return (
           <li key={ev.id} className="relative">
             <span className={`bg-card absolute top-0 -left-[35px] flex size-6 items-center justify-center rounded-full border ${danger ? "text-destructive" : "text-primary"}`}>

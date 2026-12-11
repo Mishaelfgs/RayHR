@@ -27,6 +27,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.approvals.service import cancel_approval, create_approval, register_decision_handler
+from app.automation import jobs
 from app.automation.catalogue import fmt_date
 from app.database.session import SessionLocal, system_session
 from app.models import (
@@ -502,12 +503,13 @@ def execute_due(now: datetime, limit: int = 20) -> int:
 
 
 def tick(now: datetime | None = None) -> dict[str, int]:
-    """One pass of the worker: events → runs, schedules → runs, execute due runs, then
-    send due emails (including any the runs just queued)."""
+    """One pass of the worker: events → runs, schedules → runs, execute due runs, the
+    scheduled HR jobs (checked once a minute), then send due emails."""
     now = now or now_utc()
     result = {"events": dispatch_events(now), "scheduled": schedule_due(now),
               "executed": execute_due(now)}
-    # A fresh clock, so emails queued by the runs above go out in this same tick.
+    result["jobs"] = jobs.run_due(now)
+    # A fresh clock, so emails queued by the runs and jobs above go out in this same tick.
     result["emails"] = email_service.deliver_due(max(now, now_utc()))
     return result
 
