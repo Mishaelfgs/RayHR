@@ -4,6 +4,10 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  LinkResult,
+  PermissionInfo,
+  RoleAdmin,
+  UserAdmin,
   AgentAction,
   AgentCatalogue,
   AgentConversation,
@@ -1228,3 +1232,63 @@ export const useAgentRuns = (params: { status?: string; page?: number }, enabled
     enabled,
     placeholderData: keepPreviousData,
   });
+
+// --- User and role administration -------------------------------------------------------
+
+export const useUsers = (params: { q?: string; status?: string; role_id?: string; page?: number }, enabled = true) =>
+  useQuery({
+    queryKey: ["users", params],
+    queryFn: () => api.get<Page<UserAdmin>>("/users", { ...params, page_size: 25 }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+
+export const useRoles = (enabled = true) =>
+  useQuery({ queryKey: ["roles"], queryFn: () => api.get<RoleAdmin[]>("/roles"), enabled });
+
+export const usePermissionCatalogue = (enabled = true) =>
+  useQuery({ queryKey: ["roles", "permissions"], queryFn: () => api.get<PermissionInfo[]>("/roles/permissions"), enabled, staleTime: 3_600_000 });
+
+function useAdminMutation<A, R>(fn: (a: A) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["roles"] });
+      qc.invalidateQueries({ queryKey: keys.me });
+    },
+  });
+}
+
+export const useInviteUser = () =>
+  useAdminMutation((body: { email: string; full_name: string; role_ids: string[]; employee_id: string | null }) =>
+    api.post<LinkResult>("/users", body));
+
+export const useUpdateUser = () =>
+  useAdminMutation(({ id, ...body }: { id: string; full_name?: string; role_ids?: string[]; employee_id?: string | null }) =>
+    api.patch<UserAdmin>(`/users/${id}`, body));
+
+export const useUserAction = () =>
+  useAdminMutation(({ id, action }: { id: string; action: "deactivate" | "reactivate" }) =>
+    api.post<UserAdmin>(`/users/${id}/${action}`));
+
+export const useSendPasswordLink = () =>
+  useAdminMutation((id: string) => api.post<LinkResult>(`/users/${id}/password-link`));
+
+export const useCancelPasswordLink = () =>
+  useAdminMutation((id: string) => api.delete<UserAdmin>(`/users/${id}/password-link`));
+
+export const useSaveRole = () =>
+  useAdminMutation(({ id, ...body }: { id?: string; name: string; description: string | null; permission_codes: string[] }) =>
+    id ? api.patch<RoleAdmin>(`/roles/${id}`, body) : api.post<RoleAdmin>("/roles", body));
+
+export const useDeleteRole = () => useAdminMutation((id: string) => api.delete(`/roles/${id}`));
+
+export function useChangePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { current_password: string; new_password: string }) => api.post<CurrentUser>("/auth/me/password", body),
+    onSuccess: (me) => qc.setQueryData(keys.me, me),
+  });
+}

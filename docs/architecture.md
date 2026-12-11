@@ -62,10 +62,31 @@ Docker Compose and CI create it that way.
 
 ## RBAC
 Permissions are a global catalogue (`core/permissions.py`). Roles are per organisation,
-copied from templates at provisioning so each organisation can customise them later.
+copied from templates at provisioning. Built-in (template) roles are read-only; an
+organisation adds its own roles in Settings › Roles.
 Sensitive employee fields (date of birth, personal contact details) are only serialised
 for `employees.read_sensitive`. High- and critical-risk approvals also need
 `approvals.decide_sensitive`, and a requester can never decide their own request.
+
+## User administration (Phase 7)
+- **Accounts are invited, never given a password by someone else.** An invitation or
+  reset is a random 256-bit token; `account_tokens` stores only its SHA-256 hash, with an
+  expiry (7 days for an invitation, 24 hours for a reset), and the time it was used or
+  revoked. Issuing a link revokes the person's older ones; so does deactivation or a
+  password change. The token sits in the URL fragment (`/set-password#token=…`), which
+  browsers don't send to servers, and the page strips it from the address bar.
+- **Account emails** go out whatever the person's notification preference. The outbox
+  keeps the link only until delivery (or not at all when email isn't configured), and
+  such emails can't be retried with the old link; an administrator sends a new one.
+- **Guards** (`services/users.py`): an administrator can grant only permissions they
+  hold, and can't act on an account or edit a role that holds permissions they lack;
+  nobody can deactivate themselves, change their own roles or change a role they hold;
+  and a change that would leave no usable active account with `users.manage` is refused.
+- **Revocation:** deactivating an account and setting or changing a password move
+  `token_version` on, so every existing session ends at once. Role changes need no
+  revocation, because permissions are read from the database on every request.
+- Password policy follows NIST SP 800-63B: length (12+) over composition rules, with
+  common passwords and the person's email or name refused.
 
 ## Employee lifecycle and leave (Phase 3)
 - **Change history.** `PATCH /employees/{id}` diffs the record and writes one

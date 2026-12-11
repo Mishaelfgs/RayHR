@@ -274,3 +274,8 @@ class AgentActionStatus(enum.StrEnum):
     EXECUTED = "executed"
     DISMISSED = "dismissed"
     FAILED = "failed"
+
+
+class AccountTokenPurpose(enum.StrEnum):
+    INVITE = "invite"  # first password for a newly invited account
+    RESET = "reset"  # replacement password, issued by an administrator

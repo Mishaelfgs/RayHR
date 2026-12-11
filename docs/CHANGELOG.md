@@ -2,6 +2,35 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.15.0] - 2026-12-11 - Phase 7 (part 1): user and role administration
+
+### Added
+- **Users** (Settings › Users, for `users.read` / `users.manage`): search and filter
+  accounts by status and role; invite a person with roles and an optional employee
+  record; edit name, roles and employee link; deactivate and reactivate; send a new
+  invitation or a password reset link; cancel an open link.
+- **Password links:** single-use, stored only as a SHA-256 hash, valid 7 days for an
+  invitation and 24 hours for a reset, revoked when a newer link is issued or the account
+  is deactivated. The token sits in the URL fragment so it never reaches server logs.
+  The link is emailed and also shown once to the administrator for when email isn't set
+  up. RayHR's copy of the email loses the link once it leaves the outbox, and account
+  emails are never retried with the old link.
+- **Set-password page** (`/set-password`) for invited people and resets; setting a
+  password signs the person in and ends their other sessions.
+- **Roles** (Settings › Roles): built-in roles are read-only and can be duplicated;
+  custom roles can be created, edited and deleted once nobody holds them.
+- **Change your own password** from Settings › General; your other sessions end.
+- Password policy: at least 12 characters, no common passwords, no email or name.
+
+### Security
+- No privilege escalation: an administrator can only grant permissions they hold, and
+  can't change, deactivate or send links to an account holding permissions they lack.
+- No lock-out: nobody can deactivate themselves or change their own roles or the
+  permissions of a role they hold, and the organisation always keeps an active account
+  with `users.manage`.
+- Deactivation ends the person's sessions at once. Every change is audited.
+- Password-link and password-change endpoints are rate-limited and need the CSRF header.
+
 ## [0.14.0] - 2026-12-11 - AI provider choice (Gemini)
 
 ### Added
