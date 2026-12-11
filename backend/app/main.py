@@ -10,10 +10,30 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
-from app.core.errors import DomainError
+from app.core.errors import DomainError, RateLimitedError
 from app.core.logging import configure_logging
 
 logger = logging.getLogger("rayhr.api")
+
+
+# The API only returns JSON and file downloads, so its pages may load nothing at all.
+_API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
+def _security_headers(request: Request, response, production: bool, docs_path: str) -> None:
+    h = response.headers
+    h["X-Content-Type-Options"] = "nosniff"
+    h["X-Frame-Options"] = "DENY"
+    h["Referrer-Policy"] = "no-referrer"
+    h["Cross-Origin-Opener-Policy"] = "same-origin"
+    h["Cross-Origin-Resource-Policy"] = "same-origin"
+    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+    if not request.url.path.startswith(docs_path):
+        h["Content-Security-Policy"] = _API_CSP
+    # Responses carry personal data: don't let browsers or proxies keep copies.
+    h.setdefault("Cache-Control", "no-store")
+    if production:
+        h["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
 
 
 def create_app() -> FastAPI:
@@ -23,8 +43,9 @@ def create_app() -> FastAPI:
         title="RayHR API",
         version="0.1.0",
         description="RayHR — Your Intelligent People Operations Partner.",
-        openapi_url=f"{settings.api_v1_prefix}/openapi.json",
-        docs_url=f"{settings.api_v1_prefix}/docs",
+        # The interactive API docs load scripts from a CDN, so they're off in production.
+        openapi_url=None if settings.is_production else f"{settings.api_v1_prefix}/openapi.json",
+        docs_url=None if settings.is_production else f"{settings.api_v1_prefix}/docs",
         redoc_url=None,
     )
     app.add_middleware(
@@ -40,9 +61,8 @@ def create_app() -> FastAPI:
         start = time.perf_counter()
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        _security_headers(request, response, settings.is_production,
+                          f"{settings.api_v1_prefix}/docs")
         principal = getattr(request.state, "principal", None)
         logger.info(
             "request",
@@ -61,8 +81,10 @@ def create_app() -> FastAPI:
         db = getattr(request.state, "db", None)
         if db is not None:
             db.rollback()
+        headers = ({"Retry-After": str(exc.retry_after)}
+                   if isinstance(exc, RateLimitedError) else None)
         return JSONResponse(status_code=exc.status_code,
-                            content={"detail": exc.message, "code": exc.code})
+                            content={"detail": exc.message, "code": exc.code}, headers=headers)
 
     app.include_router(api_router, prefix=settings.api_v1_prefix)
     return app

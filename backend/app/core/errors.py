@@ -35,3 +35,12 @@ class BusinessRuleError(DomainError):
 class ServiceUnavailableError(DomainError):
     status_code = 503
     code = "service_unavailable"
+
+
+class RateLimitedError(DomainError):
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, message: str, *, retry_after: int = 60) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after

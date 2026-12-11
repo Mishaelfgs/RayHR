@@ -20,7 +20,8 @@ in control of every sensitive decision.
 |---|---|
 | Multi-tenant data model: organisations, users, roles, permissions, departments, positions, employees, approvals, notifications, audit | ✅ Alembic migration `0001` |
 | Organisation isolation: `organisation_id` on every tenant row, plus **Postgres row-level security** forced on tenant tables | ✅ tested |
-| Authentication: Argon2 hashing, JWT session in an httpOnly SameSite cookie, CSRF header check, login rate limiting, "sign out everywhere" | ✅ tested |
+| Authentication: Argon2 hashing, JWT session in an httpOnly SameSite cookie, CSRF header check, "sign out everywhere" | ✅ tested |
+| Rate limits shared through Redis (sign-in per address and per account, password links, AI, every API call per person) with `Retry-After`; Content-Security-Policy and other security headers; dependency audits in CI | ✅ tested with Redis; counts in-process when Redis isn't set up |
 | RBAC: permission catalogue, per-organisation roles, enforced in the backend | ✅ tested |
 | User and role administration: invite by single-use link, roles and employee link, deactivation that ends sessions, reset links, custom roles, change your own password; no privilege escalation or self lock-out | ✅ tested |
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
@@ -81,9 +82,11 @@ cp .env.example .env    # then set RAYHR_JWT_SECRET and the database passwords
 ### 2. Database
 With Docker:
 ```bash
-docker compose up -d db
+docker compose up -d db redis
 ```
-The init script creates a **non-superuser** application role. This matters: superusers
+Redis holds the rate-limit counters (set `RAYHR_REDIS_URL=redis://localhost:6379/0` when
+running the backend natively). It's optional in development; without it, limits are
+counted in-process. The init script creates a **non-superuser** application role. This matters: superusers
 bypass row-level security.
 
 Without Docker, create the role and database yourself:
@@ -175,6 +178,7 @@ services and keys that are **not needed yet**:
 |---|---|---|
 | `RAYHR_AI_API_KEY` (or the older `RAYHR_OPENAI_API_KEY`) | Now, for the AI assistant and screening summaries | Server-side only. Without it the AI says it isn't set up and nothing is simulated. OpenAI by default; for any OpenAI-compatible provider set `RAYHR_AI_BASE_URL` and `RAYHR_AI_MODEL`. Google Gemini has a free tier: `RAYHR_AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `RAYHR_AI_MODEL=gemini-2.5-flash` (or a current model), key from aistudio.google.com. Free tiers often let the provider use what it's sent, so use test data only. Optional: `RAYHR_AI_API` (`auto`, `responses`, `chat_completions`), `RAYHR_AI_TIMEOUT_SECONDS`, `RAYHR_AI_MAX_TURNS`, `RAYHR_AI_TRACE_EXPORT` (OpenAI only, off). |
 | SMTP server (`RAYHR_SMTP_*`, `RAYHR_EMAIL_FROM`, `RAYHR_APP_URL`) | Now, to send email | Any SMTP provider. Without it, notifications stay in RayHR and emails are recorded as *not sent*. Set it for the API and the worker. |
+| Redis (`RAYHR_REDIS_URL`) | Production | Shares rate limits across API instances. Required in production unless `RAYHR_RATE_LIMIT_BACKEND=memory` declares a single instance. Holds only hashed counters. |
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
 | Object storage (S3-compatible) | Phase 7 | Document files are stored in Postgres under RLS until then. |
 | pgvector | Phase 6 | Already enabled in the Docker image. |

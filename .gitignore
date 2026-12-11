@@ -27,3 +27,6 @@ next-env.d.ts
 
 # AI evaluation reports (may contain model output)
 eval-reports/
+
+# Redis snapshots from a local redis-server
+dump.rdb
