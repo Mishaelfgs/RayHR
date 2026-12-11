@@ -22,6 +22,7 @@ in control of every sensitive decision.
 | Organisation isolation: `organisation_id` on every tenant row, plus **Postgres row-level security** forced on tenant tables | ✅ tested |
 | Authentication: Argon2 hashing, JWT session in an httpOnly SameSite cookie, CSRF header check, login rate limiting, "sign out everywhere" | ✅ tested |
 | RBAC: permission catalogue, per-organisation roles, enforced in the backend | ✅ tested |
+| User and role administration: invite by single-use link, roles and employee link, deactivation that ends sessions, reset links, custom roles, change your own password; no privilege escalation or self lock-out | ✅ tested |
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
 | Append-only audit trail (UPDATE, DELETE and TRUNCATE blocked by a database trigger) | ✅ tested |
 | Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |

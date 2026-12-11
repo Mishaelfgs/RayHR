@@ -1122,3 +1122,62 @@ export interface ScreeningOverview {
   has_information: boolean;
   summaries: ScreeningSummary[];
 }
+
+// --- User and role administration -------------------------------------------------------
+
+export type AccountStatus = "active" | "invited" | "deactivated";
+export type LinkPurpose = "invite" | "reset";
+
+export interface RoleRef {
+  id: string;
+  key: string;
+  name: string;
+  is_system: boolean;
+}
+
+export interface UserAdmin {
+  id: string;
+  email: string;
+  full_name: string;
+  status: AccountStatus;
+  roles: RoleRef[];
+  permissions: string[];
+  employee: { id: string; full_name: string; employee_number: string; job_title: string | null } | null;
+  last_login_at: string | null;
+  created_at: string;
+  pending_link: { purpose: LinkPurpose; expires_at: string } | null;
+  is_you: boolean;
+}
+
+export interface LinkResult {
+  user: UserAdmin;
+  link: string;
+  purpose: LinkPurpose;
+  expires_at: string;
+  email_status: EmailStatus;
+}
+
+export interface RoleAdmin {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  is_system: boolean;
+  permissions: string[];
+  active_users: number;
+  editable: boolean;
+  reason_locked: string | null;
+}
+
+export interface PermissionInfo {
+  code: string;
+  description: string;
+}
+
+export interface PasswordLinkInfo {
+  purpose: LinkPurpose;
+  email: string;
+  full_name: string;
+  organisation_name: string;
+  expires_at: string;
+}

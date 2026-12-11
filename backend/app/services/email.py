@@ -106,6 +106,37 @@ def enqueue(db: Session, *, organisation_id: uuid.UUID, user: User, category: st
     return msg
 
 
+ACCOUNT_CATEGORY = "account"
+SCRUBBED_BODY = ("[This email held a single-use link to set a password. The link was removed "
+                 "from RayHR's copy once the email left the outbox.]")
+
+
+def enqueue_account_email(db: Session, *, organisation_id: uuid.UUID, user: User,
+                          subject: str, body: str) -> EmailMessage:
+    """Queue an account email (invitation or password link). These go out whatever the
+    person's notification preference, because they are how the person gets into RayHR.
+    The body is removed from the outbox once delivered, so the link isn't kept."""
+    org = db.get(Organisation, organisation_id)
+    org_name = org.name if org else "your organisation"
+    text_body = "\n".join([f"Hello {user.full_name},", "", body.strip(), "", "--",
+                           f"Sent by RayHR for {org_name}. If you weren't expecting this "
+                           "email, you can ignore it."])
+    msg = EmailMessage(
+        organisation_id=organisation_id, user_id=user.id, to_address=clean_header(user.email, 320),
+        subject=clean_header(subject) or "RayHR", body_text=text_body,
+        category=ACCOUNT_CATEGORY, attempts=0,
+    )
+    if get_settings().email_mode == "not_configured":
+        msg.status = EmailStatus.SKIPPED
+        msg.last_error = NOT_CONFIGURED
+        msg.body_text = SCRUBBED_BODY  # never sent, so there's no reason to keep the link
+    else:
+        msg.status = EmailStatus.QUEUED
+        msg.next_attempt_at = now_utc()
+    db.add(msg)
+    return msg
+
+
 # --- Sending ------------------------------------------------------------------------------
 
 @dataclass
@@ -192,6 +223,10 @@ def _finish(msg_id: uuid.UUID, **values) -> None:
             for k, v in values.items():
                 setattr(msg, k, v)
             msg.lease_until = None
+            if (msg.category == ACCOUNT_CATEGORY
+                    and msg.status in (EmailStatus.SENT, EmailStatus.LOGGED, EmailStatus.FAILED)
+                    and not msg.next_attempt_at):
+                msg.body_text = SCRUBBED_BODY
             db.commit()
 
 
@@ -252,6 +287,9 @@ def retry(db: Session, actor: Actor, message_id: uuid.UUID) -> EmailMessage:
         raise NotFoundError("Email not found")
     if msg.status not in (EmailStatus.FAILED, EmailStatus.SKIPPED):
         raise BusinessRuleError("Only failed or unsent emails can be retried")
+    if msg.category == ACCOUNT_CATEGORY:
+        raise BusinessRuleError("Account emails carry single-use links and aren't resent. "
+                                "Send a new link from Settings, Users.")
     if get_settings().email_mode == "not_configured":
         raise BusinessRuleError(NOT_CONFIGURED)
     msg.status = EmailStatus.QUEUED

@@ -1,17 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { BellRing, FlaskConical, KeyRound, Send, ShieldCheck } from "lucide-react";
 
 import { PageHeader } from "@/components/common/states";
-import { FormError } from "@/components/forms/form-field";
+import { FormError, FormField } from "@/components/forms/form-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { can } from "@/lib/permissions";
-import { useEmailStatus, useMe, useSendTestEmail, useUpdatePreferences } from "@/services/queries";
+import { cn } from "@/lib/utils";
+import { useChangePassword, useEmailStatus, useMe, useSendTestEmail, useUpdatePreferences } from "@/services/queries";
 import type { CurrentUser } from "@/types/api";
+import { RolesAdmin } from "./roles-admin";
+import { UsersAdmin } from "./users-admin";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -22,9 +27,48 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+const TABS = [
+  { key: "general", label: "General" },
+  { key: "users", label: "Users" },
+  { key: "roles", label: "Roles" },
+] as const;
+type Tab = (typeof TABS)[number]["key"];
+
 export function SettingsView() {
   const { data: me } = useMe();
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   if (!me) return <Skeleton className="h-96 rounded-xl" />;
+  const admin = can(me, "users.read") || can(me, "users.manage");
+  const requested = params.get("tab") as Tab | null;
+  const tab: Tab = admin && requested && TABS.some((t) => t.key === requested) ? requested : "general";
+  const go = (t: Tab) => router.replace(t === "general" ? pathname : `${pathname}?tab=${t}`, { scroll: false });
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Settings" description="Organisation profile, your account, notifications and access." />
+      {admin && (
+        <div className="border-b" role="tablist">
+          <div className="-mb-px flex gap-1 overflow-x-auto">
+            {TABS.map(({ key, label }) => (
+              <button key={key} role="tab" aria-selected={tab === key} onClick={() => go(key)}
+                      className={cn("border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors",
+                        tab === key ? "border-primary text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent")}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {tab === "users" ? <UsersAdmin manage={can(me, "users.manage")} />
+        : tab === "roles" ? <RolesAdmin manage={can(me, "users.manage")} held={me.permissions} />
+        : <GeneralSettings me={me} />}
+    </div>
+  );
+}
+
+function GeneralSettings({ me }: { me: CurrentUser }) {
   const groups = me.permissions.reduce<Record<string, string[]>>((acc, p) => {
     const [area, action] = p.split(".");
     (acc[area] ??= []).push(action);
@@ -33,7 +77,6 @@ export function SettingsView() {
 
   return (
     <div>
-      <PageHeader title="Settings" description="Organisation profile, your account, notifications and access." />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader><div><CardTitle>Organisation</CardTitle><CardDescription>Tenant this session belongs to</CardDescription></div></CardHeader>
@@ -61,6 +104,7 @@ export function SettingsView() {
               <Row label="Email">{me.email}</Row>
               <Row label="Roles"><div className="flex flex-wrap gap-1.5">{me.roles.map((r) => <Badge key={r.key} variant="secondary">{r.name}</Badge>)}</div></Row>
             </dl>
+            <ChangePassword />
           </CardContent>
         </Card>
         <NotificationsCard me={me} />
@@ -77,7 +121,6 @@ export function SettingsView() {
                 </Row>
               ))}
             </dl>
-            <p className="text-muted-foreground mt-4 text-xs">Role and user administration screens arrive with the Phase 7 security hardening work.</p>
           </CardContent>
         </Card>
       </div>
@@ -144,5 +187,49 @@ function NotificationsCard({ me }: { me: CurrentUser }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function ChangePassword() {
+  const change = useChangePassword();
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [done, setDone] = useState(false);
+  const mismatch = !!confirm && next !== confirm;
+
+  if (!open) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" onClick={() => { setOpen(true); setDone(false); }}>Change password</Button>
+        {done && <p className="text-success text-xs" role="status">Password changed. Your other sessions were signed out.</p>}
+      </div>
+    );
+  }
+  return (
+    <form className="mt-3 space-y-3 border-t pt-4" onSubmit={(e) => {
+      e.preventDefault();
+      change.mutate({ current_password: current, new_password: next }, {
+        onSuccess: () => { setOpen(false); setDone(true); setCurrent(""); setNext(""); setConfirm(""); },
+      });
+    }}>
+      <FormField label="Current password" htmlFor="pw-current">
+        <Input id="pw-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </FormField>
+      <FormField label="New password" htmlFor="pw-new" hint="At least 12 characters. A phrase of a few unrelated words works well.">
+        <Input id="pw-new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+      </FormField>
+      <FormField label="Repeat new password" htmlFor="pw-confirm" hint={mismatch ? "The passwords don't match." : undefined}>
+        <Input id="pw-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)}
+               aria-invalid={mismatch} />
+      </FormField>
+      <FormError message={change.error?.message} />
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={change.isPending || !current || next.length < 12 || next !== confirm}>Change password</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); change.reset(); }}>Cancel</Button>
+      </div>
+      <p className="text-muted-foreground text-xs">Changing your password signs you out of RayHR everywhere else.</p>
+    </form>
   );
 }

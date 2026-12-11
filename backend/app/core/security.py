@@ -52,3 +52,33 @@ def decode_access_token(token: str) -> dict:
     if payload.get("typ") != "access":
         raise jwt.InvalidTokenError("wrong token type")
     return payload
+
+
+# --- Password policy -----------------------------------------------------------------------
+
+MIN_PASSWORD_LENGTH = 12
+MAX_PASSWORD_LENGTH = 256
+_COMMON = {
+    "password1234", "password12345", "passwordpassword", "123456789012", "qwertyuiop12",
+    "qwertyuiopas", "letmein12345", "welcome12345", "iloveyou1234", "administrator",
+    "changeme1234", "abcdefghijkl", "111111111111", "000000000000", "123412341234",
+}
+
+
+def password_problem(password: str, *, email: str = "", full_name: str = "") -> str | None:
+    """Return why a new password is unacceptable, or None. Length over complexity rules,
+    in line with NIST SP 800-63B: long passphrases are encouraged, obvious ones refused."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Use at least {MIN_PASSWORD_LENGTH} characters."
+    if len(password) > MAX_PASSWORD_LENGTH:
+        return f"Use at most {MAX_PASSWORD_LENGTH} characters."
+    lowered = password.lower()
+    if lowered in _COMMON or len(set(lowered)) < 4:
+        return "This password is too easy to guess. Try a longer phrase."
+    local = email.split("@", 1)[0].lower()
+    if (local and len(local) >= 4 and local in lowered) or (email and email.lower() in lowered):
+        return "Don't use your email address in your password."
+    name = full_name.replace(" ", "").lower()
+    if name and len(name) >= 4 and name in lowered.replace(" ", ""):
+        return "Don't use your name in your password."
+    return None

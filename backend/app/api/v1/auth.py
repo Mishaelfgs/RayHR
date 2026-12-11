@@ -14,7 +14,13 @@ from app.schemas.auth import (
     PreferencesInput,
     RoleSummary,
 )
-from app.services import audit
+from app.schemas.users import (
+    ChangePasswordInput,
+    PasswordTokenInput,
+    PasswordTokenRead,
+    SetPasswordInput,
+)
+from app.services import accounts, audit
 from app.services.audit import Actor
 from app.services.auth import InvalidCredentials, authenticate, normalise_email
 
@@ -23,6 +29,30 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 _settings = get_settings()
 login_limiter = SlidingWindowLimiter(_settings.login_rate_limit_attempts,
                                      _settings.login_rate_limit_window_seconds)
+# Password links and password changes: per client address, generous enough for typos.
+password_limiter = SlidingWindowLimiter(10, 60)
+
+
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _require_csrf(request: Request) -> None:
+    if not request.headers.get(CSRF_HEADER):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Missing CSRF header")
+
+
+def _limit(key: str) -> None:
+    if not password_limiter.hit(key):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="Too many attempts. Please wait a minute.")
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        _settings.auth_cookie_name, token, httponly=True, secure=_settings.auth_cookie_secure,
+        samesite="lax", max_age=_settings.access_token_ttl_minutes * 60, path="/",
+    )
 
 
 def _current_user(principal: Principal, db: Session) -> CurrentUser:
@@ -55,10 +85,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Curren
             raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                                 detail="Invalid email or password") from None
         login_limiter.reset(key)
-        response.set_cookie(
-            _settings.auth_cookie_name, token, httponly=True, secure=_settings.auth_cookie_secure,
-            samesite="lax", max_age=_settings.access_token_ttl_minutes * 60, path="/",
-        )
+        _set_session_cookie(response, token)
         principal = Principal(user=user, organisation_id=user.organisation_id,
                       permissions=frozenset(user.permission_codes),
                       actor=Actor(ActorType.USER, user.id, user.full_name, user.organisation_id))
@@ -109,5 +136,52 @@ def update_preferences(data: PreferencesInput, request: Request,
                              + ("on" if data.email_notifications else "off"))
         db.commit()
         db.refresh(user)
+    principal.user = user
+    return _current_user(principal, db)
+
+
+# --- Password links (public: the person isn't signed in yet) -------------------------------
+
+@router.post("/password-link/inspect", response_model=PasswordTokenRead)
+def inspect_password_link(payload: PasswordTokenInput, request: Request) -> PasswordTokenRead:
+    _require_csrf(request)
+    _limit(f"link:{_ip(request)}")
+    with system_session() as db:
+        try:
+            return PasswordTokenRead(**accounts.inspect(db, payload.token))
+        except accounts.InvalidLink:
+            raise HTTPException(status.HTTP_410_GONE, detail=accounts.INVALID_LINK) from None
+
+
+@router.post("/password-link/use", response_model=CurrentUser)
+def use_password_link(payload: SetPasswordInput, request: Request,
+                      response: Response) -> CurrentUser:
+    _require_csrf(request)
+    _limit(f"link:{_ip(request)}")
+    with system_session() as db:
+        try:
+            user, token = accounts.set_password(
+                db, payload.token, payload.password, ip_address=_ip(request),
+                request_id=getattr(request.state, "request_id", None))
+        except accounts.InvalidLink:
+            raise HTTPException(status.HTTP_410_GONE, detail=accounts.INVALID_LINK) from None
+        _set_session_cookie(response, token)
+        principal = Principal(user=user, organisation_id=user.organisation_id,
+                              permissions=frozenset(user.permission_codes),
+                              actor=Actor(ActorType.USER, user.id, user.full_name,
+                                          user.organisation_id))
+        return _current_user(principal, db)
+
+
+@router.post("/me/password", response_model=CurrentUser)
+def change_password(data: ChangePasswordInput, request: Request, response: Response,
+                    principal: Principal = Depends(get_principal)) -> CurrentUser:
+    _limit(f"change:{principal.user.id}")
+    db = request.state.db
+    user = db.get(User, principal.user.id)
+    token = accounts.change_password(db, principal.actor, user, current=data.current_password,
+                                     new=data.new_password)
+    _set_session_cookie(response, token)
+    db.refresh(user)
     principal.user = user
     return _current_user(principal, db)

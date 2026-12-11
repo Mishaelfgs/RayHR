@@ -23,7 +23,14 @@ from app.models.documents import (
     DocumentTemplate,
 )
 from app.models.governance import Approval, AuditEvent
-from app.models.identity import Permission, Role, User, role_permissions, user_roles
+from app.models.identity import (
+    AccountToken,
+    Permission,
+    Role,
+    User,
+    role_permissions,
+    user_roles,
+)
 from app.models.learning import Course, CourseAssignment
 from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHoliday
 from app.models.notification import EmailMessage, Notification
@@ -45,6 +52,7 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "AccountToken",
     "AgentAction",
     "AgentConversation",
     "AgentPolicy",

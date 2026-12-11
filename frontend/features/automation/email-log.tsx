@@ -25,7 +25,7 @@ export const EMAIL_STATUS: Record<EmailStatus, { label: string; variant: "succes
   skipped: { label: "Not sent", variant: "muted" },
 };
 
-const CATEGORY: Record<string, string> = { approval: "Approval", workflow: "Workflow", test: "Test" };
+const CATEGORY: Record<string, string> = { approval: "Approval", workflow: "Workflow", test: "Test", account: "Account link" };
 
 export function EmailBanner() {
   const { data } = useEmailStatus();

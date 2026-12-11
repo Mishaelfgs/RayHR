@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Table,
@@ -17,6 +18,8 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, OrganisationScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models._types import str_enum
+from app.models.enums import AccountTokenPurpose
 
 role_permissions = Table(
     "role_permissions",
@@ -81,3 +84,27 @@ class User(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
     @property
     def permission_codes(self) -> set[str]:
         return {p.code for r in self.roles for p in r.permissions}
+
+
+class AccountToken(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
+    """A single-use link that lets a person set their password (invite or reset).
+
+    Only a SHA-256 hash of the token is stored; the token itself exists in the link
+    shown once to the administrator and in the outgoing email.
+    """
+
+    __tablename__ = "account_tokens"
+    __table_args__ = (Index("ix_account_tokens_user", "user_id", "created_at"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    purpose: Mapped[AccountTokenPurpose] = mapped_column(
+        str_enum(AccountTokenPurpose, "account_token_purpose"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()"))
