@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bot, CalendarClock, Cake, PartyPopper, Workflow } from "lucide-react";
+import { Bot, CalendarClock, Cake, Mail, PartyPopper, Workflow } from "lucide-react";
 
 import { EmptyState } from "@/components/common/states";
 import { Badge } from "@/components/ui/badge";
@@ -128,6 +128,13 @@ function AutomationOverview() {
               {s.stalled ? `${s.stalled} due run(s) are waiting for the automation worker to start.`
                 : s.next_scheduled_at ? `Next scheduled run ${formatDate(s.next_scheduled_at)}.` : "No scheduled workflows."}{" "}
               <Link href="/automation" className="text-primary hover:underline">Open the Studio</Link>
+            </p>
+            <p className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-xs">
+              <Mail className="size-3.5" />
+              {s.email_mode === "not_configured" ? "Email delivery isn't set up: notifications stay in RayHR."
+                : `${s.emails_sent_7d} email${s.emails_sent_7d === 1 ? "" : "s"} ${s.email_mode === "log" ? "logged (development, not sent)" : "sent"} in 7 days`
+                  + (s.emails_failed_7d ? `, ${s.emails_failed_7d} failed.` : ".")}
+              {!!s.emails_failed_7d && <Link href="/automation?tab=email" className="text-primary hover:underline">Review</Link>}
             </p>
           </>
         )}

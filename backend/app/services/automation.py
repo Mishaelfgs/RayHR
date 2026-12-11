@@ -20,9 +20,10 @@ from app.automation.engine import (
     now_utc,
     placeholders_in,
 )
+from app.core.config import get_settings
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
-from app.models import Employee, User, Workflow, WorkflowRun, WorkflowStepRun
-from app.models.enums import WorkflowRunStatus, WorkflowTrigger
+from app.models import EmailMessage, Employee, User, Workflow, WorkflowRun, WorkflowStepRun
+from app.models.enums import EmailStatus, WorkflowRunStatus, WorkflowTrigger
 from app.schemas.automation import (
     AutomationSummary,
     Catalogue,
@@ -32,6 +33,7 @@ from app.schemas.automation import (
     WorkflowInput,
 )
 from app.services import audit
+from app.services import email as email_service
 from app.services.attendance import org_tz
 from app.services.audit import Actor
 
@@ -366,4 +368,9 @@ def summary(db: Session, actor: Actor) -> AutomationSummary:
                                              WorkflowRunStatus.WAITING]),
                      WorkflowRun.waiting_approval_id.is_(None),
                      WorkflowRun.next_attempt_at < now - timedelta(minutes=2)),
+        email_mode=get_settings().email_mode,
+        emails_sent_7d=db.scalar(select(func.count()).where(
+            EmailMessage.organisation_id == org, EmailMessage.created_at >= week,
+            EmailMessage.status.in_([EmailStatus.SENT, EmailStatus.LOGGED]))) or 0,
+        emails_failed_7d=email_service.failed_since(db, org, week),
     )

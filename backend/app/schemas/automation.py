@@ -44,6 +44,7 @@ class NotifyStep(BaseModel):
     title: str = Field(min_length=2, max_length=200)
     body: str | None = Field(default=None, max_length=2000)
     link: str | None = Field(default=None, max_length=300)
+    email: bool = False  # also send an email copy (subject to each person's preference)
 
     @field_validator("link")
     @classmethod
@@ -220,3 +221,6 @@ class AutomationSummary(BaseModel):
     queued: int
     next_scheduled_at: datetime | None
     stalled: int = Field(description="Runs due more than 2 minutes ago that no worker picked up")
+    email_mode: Literal["smtp", "log", "not_configured"]
+    emails_sent_7d: int
+    emails_failed_7d: int

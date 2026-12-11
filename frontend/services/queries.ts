@@ -5,6 +5,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "@/lib/api";
 import type {
   AckStatus,
+  EmailDeliveryStatus,
+  EmailMessage,
   DocTemplate,
   DocumentsSummary,
   HRDocument,
@@ -1047,5 +1049,53 @@ export function useCancelRun() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post<RunDetail>(`/automation/runs/${id}/cancel`, { reason }),
     onSuccess: () => invalidateAutomation(qc),
+  });
+}
+
+// --- Email --------------------------------------------------------------------------
+
+export const useEmailStatus = () =>
+  useQuery({ queryKey: ["email", "status"], queryFn: () => api.get<EmailDeliveryStatus>("/email/status"), staleTime: 300_000 });
+
+export const useEmailMessages = (params: { status?: string; q?: string; page?: number }, enabled = true) =>
+  useQuery({
+    queryKey: ["email", "messages", params],
+    queryFn: () => api.get<Page<EmailMessage>>("/email/messages", { ...params, page_size: 25 }),
+    enabled,
+    placeholderData: keepPreviousData,
+    refetchInterval: 15_000,
+  });
+
+export function useRetryEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<EmailMessage>(`/email/messages/${id}/retry`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["email"] });
+      qc.invalidateQueries({ queryKey: ["automation", "summary"] });
+    },
+  });
+}
+
+export function useSendTestEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<EmailMessage>("/email/test"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["email"] }),
+  });
+}
+
+export function useUpdatePreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { email_notifications: boolean }) => api.put<CurrentUser>("/auth/me/preferences", body),
+    // Optimistic: the checkbox follows the click; a failure puts it back.
+    onMutate: (body) => {
+      const previous = qc.getQueryData<CurrentUser>(keys.me);
+      if (previous) qc.setQueryData(keys.me, { ...previous, ...body });
+      return { previous };
+    },
+    onError: (_e, _b, ctx) => { if (ctx?.previous) qc.setQueryData(keys.me, ctx.previous); },
+    onSuccess: (me) => qc.setQueryData(keys.me, me),
   });
 }

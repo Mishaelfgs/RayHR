@@ -80,6 +80,7 @@ def create_approval(
             db, organisation_id=actor.organisation_id, user_id=assignee_user_id,
             category="approval", title=f"Approval needed: {title}",
             body=f"{actor.label} needs your decision.", link="/command-centre#approvals",
+            email=True,
         )
     audit.record(db, actor, action="approval.requested", category="approvals",
                  entity_type="approval", entity_id=approval.id,
@@ -144,7 +145,7 @@ def decide(
             + (f" Note: {approval.decision_note}" if approval.decision_note else ""),
             severity=NotificationSeverity.SUCCESS if decision == "approve"
             else NotificationSeverity.WARNING,
-            link="/command-centre#approvals",
+            link="/command-centre#approvals", email=True,
         )
     db.commit()
     db.refresh(approval)

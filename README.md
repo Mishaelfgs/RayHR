@@ -32,7 +32,8 @@ in control of every sensitive decision.
 | Performance: review cycles, goals with check-ins, self-assessment → manager review → acknowledgement, with human-only ratings and private drafts | ✅ tested; calibration and 360 feedback are planned |
 | Learning: course catalogue, self-enrolment and assignment, completions verified by the line manager or HR, certificate expiry, mandatory-training compliance with bulk assignment | ✅ tested; skills tracking and learning paths are planned |
 | Documents: employee records and company documents with four visibility levels, checked uploads, audited downloads, read acknowledgements, expiry tracking, and letter templates that generate PDFs from the employee record | ✅ tested; versioning, e-signature and approval-gated issuing are planned |
-| Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested; email delivery and scheduled HR jobs (accrual, future-dated terminations) are next |
+| Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested; scheduled HR jobs (accrual, future-dated terminations) are next |
+| Email delivery: approval requests and decisions, workflow failure alerts and workflow steps set to email are sent over SMTP by the worker, with retries, a delivery log in the Studio, a per-person on/off setting and a test email | ✅ tested against a local SMTP server; needs your SMTP settings to send |
 | Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing and AI screening are planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
 
@@ -95,7 +96,7 @@ uv sync
 uv run alembic upgrade head
 uv run python -m app.database.fixtures      # optional: labelled development data
 uv run uvicorn app.main:app --reload --port 8000
-uv run python -m app.automation.worker       # in a second terminal: runs workflows
+uv run python -m app.automation.worker       # in a second terminal: runs workflows, sends email
 ```
 Workflow runs only move while the worker is running. The Automation Studio warns when
 runs are due and no worker has picked them up.
@@ -131,7 +132,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 102 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, recruitment, performance
+cd backend && uv run pytest                  # 112 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
@@ -145,7 +146,7 @@ services and keys that are **not needed yet**:
 | Variable / service | Needed from | Notes |
 |---|---|---|
 | `RAYHR_OPENAI_API_KEY` | Phase 5 | When unset, RayHR reports the AI layer as *not configured*. |
-| SMTP / email provider | Phase 4 (next slice) | Email delivery for workflow notifications. |
+| SMTP server (`RAYHR_SMTP_*`, `RAYHR_EMAIL_FROM`, `RAYHR_APP_URL`) | Now, to send email | Any SMTP provider. Without it, notifications stay in RayHR and emails are recorded as *not sent*. Set it for the API and the worker. |
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
 | Object storage (S3-compatible) | Phase 7 | Document files are stored in Postgres under RLS until then. |
 | pgvector | Phase 6 | Already enabled in the Docker image. |

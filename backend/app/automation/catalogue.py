@@ -71,7 +71,7 @@ EVENTS: dict[str, EventDef] = {e.key: e for e in [
 MANUAL_FIELDS = EMPLOYEE_FIELDS  # a manual run may name an employee
 
 STEP_TYPES: dict[str, str] = {
-    "notify": "Send an in-app notification",
+    "notify": "Send a notification, in-app and optionally by email",
     "request_approval": "Ask a person to approve before continuing",
     "wait": "Wait for a period of time",
     "condition": "Continue only if conditions are met",
@@ -165,7 +165,7 @@ TEMPLATES: list[dict] = [
             {"type": "notify", "recipients": [{"kind": "employee"}],
              "title": "Enjoy your {{leave.type}}",
              "body": "{{leave.start_date}} to {{leave.end_date}} ({{leave.days}} working "
-                     "days) is approved.", "link": "/leave"},
+                     "days) is approved.", "link": "/leave", "email": True},
         ],
     },
     {
@@ -177,7 +177,7 @@ TEMPLATES: list[dict] = [
             {"type": "notify", "recipients": [_role("line_manager")],
              "title": "Check your pending approvals",
              "body": "Leave, time corrections and other requests may be waiting for you.",
-             "link": "/command-centre#approvals"},
+             "link": "/command-centre#approvals", "email": True},
         ],
     },
     {

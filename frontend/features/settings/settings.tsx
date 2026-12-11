@@ -1,12 +1,17 @@
 "use client";
 
-import { FlaskConical, KeyRound, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { BellRing, FlaskConical, KeyRound, Send, ShieldCheck } from "lucide-react";
 
 import { PageHeader } from "@/components/common/states";
+import { FormError } from "@/components/forms/form-field";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useMe } from "@/services/queries";
+import { can } from "@/lib/permissions";
+import { useEmailStatus, useMe, useSendTestEmail, useUpdatePreferences } from "@/services/queries";
+import type { CurrentUser } from "@/types/api";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -28,7 +33,7 @@ export function SettingsView() {
 
   return (
     <div>
-      <PageHeader title="Settings" description="Organisation profile, your account and access." />
+      <PageHeader title="Settings" description="Organisation profile, your account, notifications and access." />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader><div><CardTitle>Organisation</CardTitle><CardDescription>Tenant this session belongs to</CardDescription></div></CardHeader>
@@ -58,6 +63,7 @@ export function SettingsView() {
             </dl>
           </CardContent>
         </Card>
+        <NotificationsCard me={me} />
         <Card className="lg:col-span-2">
           <CardHeader>
             <div><CardTitle>Effective permissions</CardTitle><CardDescription>Enforced by the RayHR backend on every request</CardDescription></div>
@@ -76,5 +82,67 @@ export function SettingsView() {
         </Card>
       </div>
     </div>
+  );
+}
+
+const MODE_BADGE = {
+  smtp: <Badge variant="success">Email is set up</Badge>,
+  log: <Badge variant="warning">Development: logged, not sent</Badge>,
+  not_configured: <Badge variant="muted">Email isn&apos;t set up</Badge>,
+};
+
+function NotificationsCard({ me }: { me: CurrentUser }) {
+  const status = useEmailStatus();
+  const prefs = useUpdatePreferences();
+  const test = useSendTestEmail();
+  const [testSentTo, setTestSentTo] = useState<string | null>(null);
+  const canTest = can(me, "workflows.manage") || can(me, "organisation.manage");
+  const mode = status.data?.mode;
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader>
+        <div><CardTitle>Notifications</CardTitle><CardDescription>RayHR always notifies you in the app. Email copies are optional.</CardDescription></div>
+        <BellRing className="text-muted-foreground size-4" />
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <dl className="divide-y">
+          <Row label="Email delivery">
+            {status.isLoading ? <Skeleton className="h-5 w-40" /> : status.data && (
+              <div className="space-y-1">
+                {MODE_BADGE[status.data.mode]}
+                <p className="text-muted-foreground text-xs">{status.data.description}</p>
+              </div>
+            )}
+          </Row>
+          <Row label="Email me">
+            <label htmlFor="pref-email" className="flex items-start gap-2">
+              <input id="pref-email" type="checkbox" className="accent-primary mt-0.5 size-4" checked={me.email_notifications}
+                     disabled={prefs.isPending} onChange={(e) => prefs.mutate({ email_notifications: e.target.checked })} />
+              <span>
+                Send a copy of my approval requests, decisions and workflow notifications to <span className="font-medium">{me.email}</span>
+                <span className="text-muted-foreground block text-xs">
+                  {mode === "not_configured" ? "Takes effect once your organisation sets up email delivery." : "Workflows choose which of their notifications are emailed."}
+                </span>
+              </span>
+            </label>
+          </Row>
+        </dl>
+        <FormError message={prefs.error?.message ?? test.error?.message} />
+        {canTest && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" disabled={test.isPending || mode === "not_configured"}
+                    onClick={() => test.mutate(undefined, { onSuccess: (m) => setTestSentTo(m.to_address) })}>
+              <Send /> Send me a test email
+            </Button>
+            {testSentTo ? (
+              <p className="text-muted-foreground text-xs" role="status">Queued for {testSentTo}. The worker sends it within a few seconds; check Automation Studio › Email for the result.</p>
+            ) : mode === "not_configured" && (
+              <p className="text-muted-foreground text-xs">Available once email delivery is set up.</p>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
