@@ -166,3 +166,38 @@ class AgentAction(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, 
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     run: Mapped[AgentRun] = relationship(back_populates="actions")
+
+
+class ScreeningSummary(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
+    """An AI-written summary of how an application's information lines up with a vacancy.
+
+    Advisory only: it has no score, ranking or recommendation, and nothing reads it to move
+    an application. The candidate's name and contact details are never sent to the model.
+    ``input_digest`` fingerprints what was sent, so a summary is shown as out of date once
+    the vacancy or the candidate's information changes.
+    """
+
+    __tablename__ = "screening_summaries"
+    __table_args__ = (
+        Index("ix_screening_summaries_application", "application_id", "created_at"),
+        Index("ix_screening_summaries_user_created", "requested_by_user_id", "created_at"),
+    )
+
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
+    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    status: Mapped[AgentRunStatus] = mapped_column(
+        str_enum(AgentRunStatus, "agent_run_status"), nullable=False,
+        default=AgentRunStatus.RUNNING)
+    content: Mapped[dict | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    input_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(80))
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False,
+                                                 server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    requested_by: Mapped[User | None] = relationship(lazy="joined")

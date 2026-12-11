@@ -20,6 +20,8 @@ from app.schemas.recruitment import (
     RecruitmentSummary,
     RequisitionCreate,
     RequisitionRead,
+    ScreeningOverview,
+    ScreeningRead,
     StageMove,
     VacancyCreate,
     VacancyRead,
@@ -27,6 +29,7 @@ from app.schemas.recruitment import (
     VacancyUpdate,
 )
 from app.services import recruitment as svc
+from app.services import screening
 
 router = APIRouter(prefix="/recruitment", tags=["recruitment"])
 Reader = Depends(require_any("recruitment.request", "recruitment.manage"))
@@ -212,3 +215,20 @@ def hire(app_id: uuid.UUID, payload: HireRequest, request: Request,
     db = request.state.db
     return _app(db, svc.hire(db, principal.actor, principal.permissions, app_id, payload),
                 principal)
+
+
+@router.get("/applications/{app_id}/screening", response_model=ScreeningOverview)
+def screening_overview(app_id: uuid.UUID, request: Request, principal: Principal = Reader):
+    """AI screening summaries for an application: advisory reading aids, never decisions."""
+    return screening.overview(request.state.db, principal.actor, principal.permissions, app_id)
+
+
+@router.post("/applications/{app_id}/screening", response_model=ScreeningRead,
+             status_code=status.HTTP_201_CREATED)
+def generate_screening(app_id: uuid.UUID, request: Request, principal: Principal = Manager):
+    """Ask the AI for a summary of what this application shows against the vacancy. The
+    candidate's name and contact details aren't sent; the summary can't move the
+    application. Failed or withheld attempts are returned with their reason."""
+    db = request.state.db
+    row = screening.generate(db, principal.user, principal.actor, principal.permissions, app_id)
+    return screening.read(row, row.input_digest)

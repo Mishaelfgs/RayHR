@@ -36,12 +36,13 @@ export function OversightPanel() {
           Questions and answers stay private to the person who asked. Changes also appear in the audit trail.
         </p>
       </Card>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: "Requests in the last 7 days", value: s?.runs_7d, hint: s ? `from ${s.people_7d} ${s.people_7d === 1 ? "person" : "people"}` : undefined },
           { label: "Failed or blocked", value: s?.failed_7d, warn: !!s?.failed_7d },
           { label: "Changes prepared", value: s?.actions_proposed_7d },
           { label: "Changes made", value: s?.actions_executed_7d },
+          { label: "Screening summaries", value: s?.screenings_7d, hint: s?.screenings_incomplete_7d ? `${s.screenings_incomplete_7d} failed or withheld` : undefined },
         ].map((t) => (
           <Card key={t.label} className="p-4">
             <p className="text-muted-foreground text-xs">{t.label}</p>

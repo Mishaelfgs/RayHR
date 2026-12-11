@@ -429,7 +429,7 @@ export interface Application {
 
 export interface ApplicationEvent {
   id: string;
-  kind: "stage_change" | "note";
+  kind: "stage_change" | "note" | "ai_summary";
   from_stage: ApplicationStage | null;
   to_stage: ApplicationStage | null;
   note: string | null;
@@ -1086,4 +1086,38 @@ export interface AgentSummary {
   people_7d: number;
   actions_proposed_7d: number;
   actions_executed_7d: number;
+  screenings_7d: number;
+  screenings_incomplete_7d: number;
+}
+
+// --- AI screening summaries (advisory) ---
+
+export type ScreeningEvidence = "shown" | "partly_shown" | "not_shown" | "unclear";
+
+export interface ScreeningContent {
+  overview: string;
+  requirements: { requirement: string; evidence: ScreeningEvidence; detail: string }[];
+  relevant_experience: string[];
+  missing_information: string[];
+  questions_to_explore: string[];
+}
+
+export interface ScreeningSummary {
+  id: string;
+  status: "running" | "completed" | "failed" | "blocked";
+  content: ScreeningContent | null;
+  error: string | null;
+  model: string | null;
+  requested_by: string | null;
+  created_at: string;
+  finished_at: string | null;
+  out_of_date: boolean;
+}
+
+export interface ScreeningOverview {
+  configured: boolean;
+  enabled: boolean;
+  can_generate: boolean;
+  has_information: boolean;
+  summaries: ScreeningSummary[];
 }

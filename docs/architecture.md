@@ -320,6 +320,34 @@ approval requests and decisions are all recorded.
   no run is recorded and the UI says the assistant isn't set up. Tests run the real SDK
   loop against the SDK's scripted test model; the application never substitutes one.
 
+### Screening summaries
+- **A reading aid, never a decision.** `POST /recruitment/applications/{id}/screening`
+  (`recruitment.manage`, a person's session only) asks for a summary of what an
+  application shows against the vacancy: each requirement marked *shown*, *partly
+  shown*, *not shown* or *unclear* with the evidence, relevant experience, what isn't
+  stated, and neutral questions to explore. The output schema has no score, rank, fit or
+  recommendation field, and the summary can't move the application: stage changes,
+  rejections and hires stay with people.
+- **Pseudonymised input.** Only the vacancy (title, location, type, description,
+  requirements) and the candidate's location, profile summary and notes are sent. Name,
+  email, phone and profile link are never sent, and are masked inside free text ("the
+  candidate"). Stage decisions such as rejection reasons are left out.
+- **Deterministic output guardrails** withhold a summary that recommends hiring,
+  rejecting, shortlisting or progressing, rates or scores the candidate, or mentions a
+  protected characteristic (age, sex, race, religion, disability, family status and so
+  on). A word the vacancy itself uses (a clinical role's "medical") doesn't trip them.
+  The credential guardrail also applies. A withheld summary is stored without content.
+- **No tools, untrusted text.** The screening agent has no tools at all, and
+  candidate-supplied text is wrapped as data with an instruction never to follow it, so
+  an injected instruction can at most distort wording, which the guardrails and the
+  reviewer's own check catch.
+- **Records.** Each request is a `screening_summaries` row created before the model is
+  called (status, model, tokens, a fingerprint of the input). The application's history
+  notes it, the audit trail records it without its content, and it counts towards the
+  same daily limit and on/off switch as the assistant. A summary is shown as out of date
+  when the vacancy or the candidate's information changes. Anyone who can see the
+  application can read its summaries.
+
 ## Honesty about capabilities
 `GET /api/v1/system/capabilities` describes which modules are live and whether AI is
 configured. The frontend uses it to label unbuilt modules.

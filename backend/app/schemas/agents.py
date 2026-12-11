@@ -160,3 +160,5 @@ class AgentSummary(BaseModel):
     people_7d: int
     actions_proposed_7d: int
     actions_executed_7d: int
+    screenings_7d: int
+    screenings_incomplete_7d: int
