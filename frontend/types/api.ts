@@ -1152,8 +1152,9 @@ export interface UserAdmin {
 export interface LinkResult {
   user: UserAdmin;
   link: string;
-  purpose: LinkPurpose;
-  expires_at: string;
+  /** "sso": the organisation requires single sign-on, so the link is just the sign-in page. */
+  purpose: LinkPurpose | "sso";
+  expires_at: string | null;
   email_status: EmailStatus;
 }
 
@@ -1180,4 +1181,39 @@ export interface PasswordLinkInfo {
   full_name: string;
   organisation_name: string;
   expires_at: string;
+}
+
+// --- Single sign-on ---------------------------------------------------------------------
+
+export interface SsoConfig {
+  issuer: string;
+  client_id: string;
+  has_client_secret: boolean;
+  allowed_domains: string[];
+  enabled: boolean;
+  required: boolean;
+  provision_role_id: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
+  updated_at: string;
+}
+
+export interface SsoOverview {
+  config: SsoConfig | null;
+  redirect_uri: string;
+  secrets_key_configured: boolean;
+  provisioning_roles: { id: string; name: string }[];
+  break_glass_accounts: number;
+}
+
+export interface SsoConfigInput {
+  issuer: string;
+  client_id: string;
+  /** Omit to keep the stored secret; "" removes it. */
+  client_secret?: string;
+  allowed_domains: string[];
+  enabled: boolean;
+  required: boolean;
+  provision_role_id: string | null;
 }

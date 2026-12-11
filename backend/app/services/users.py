@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.models import AccountToken, Employee, Permission, Role, User, role_permissions, user_roles
 from app.models.enums import AccountTokenPurpose
-from app.services import accounts, audit
+from app.services import accounts, audit, sso
 from app.services.audit import Actor
 from app.services.auth import normalise_email
 
@@ -168,7 +168,10 @@ def invite(db: Session, caller: Caller, *, email: str, full_name: str,
     except IntegrityError:
         db.rollback()
         raise ConflictError("This email address already has a RayHR account.") from None
-    link = accounts.issue(db, caller.actor, user, AccountTokenPurpose.INVITE)
+    if sso.sso_required_for(db, user):
+        link = accounts.sso_welcome(db, caller.actor, user)
+    else:
+        link = accounts.issue(db, caller.actor, user, AccountTokenPurpose.INVITE)
     audit.record(db, caller.actor, action="user.invited", category="security",
                  entity_type="user", entity_id=user.id,
                  summary=f"Invited {full_name} ({email}) as {', '.join(r.name for r in roles)}",
@@ -280,6 +283,9 @@ def send_link(db: Session, caller: Caller, user_id: uuid.UUID
         raise BusinessRuleError("Change your own password from Your account instead.",
                                 code="self_change")
     _check_grantable(caller, _codes(user.roles), "send this account a password link")
+    if sso.sso_required_for(db, user):
+        raise BusinessRuleError("Your organisation signs in with single sign-on, so this "
+                                "account doesn't use a RayHR password.", code="sso_required")
     purpose = (AccountTokenPurpose.INVITE if status_of(user) == "invited"
                else AccountTokenPurpose.RESET)
     link = accounts.issue(db, caller.actor, user, purpose)

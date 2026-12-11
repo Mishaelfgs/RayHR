@@ -59,8 +59,8 @@ class LinkResult(BaseModel):
 
     user: UserAdminRead
     link: str
-    purpose: AccountTokenPurpose
-    expires_at: datetime
+    purpose: AccountTokenPurpose | Literal["sso"]  # sso: a sign-in address, not a secret
+    expires_at: datetime | None
     email_status: EmailStatus
 
 

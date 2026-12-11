@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { useChangePassword, useEmailStatus, useMe, useSendTestEmail, useUpdatePreferences } from "@/services/queries";
 import type { CurrentUser } from "@/types/api";
 import { RolesAdmin } from "./roles-admin";
+import { SsoAdmin } from "./sso-admin";
 import { UsersAdmin } from "./users-admin";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -31,6 +32,7 @@ const TABS = [
   { key: "general", label: "General" },
   { key: "users", label: "Users" },
   { key: "roles", label: "Roles" },
+  { key: "sso", label: "Single sign-on" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
@@ -40,9 +42,12 @@ export function SettingsView() {
   const router = useRouter();
   const pathname = usePathname();
   if (!me) return <Skeleton className="h-96 rounded-xl" />;
-  const admin = can(me, "users.read") || can(me, "users.manage");
+  const userAdmin = can(me, "users.read") || can(me, "users.manage");
+  const orgAdmin = can(me, "organisation.manage");
+  const tabs = TABS.filter((t) => t.key === "general" || (t.key === "sso" ? orgAdmin : userAdmin));
+  const admin = tabs.length > 1;
   const requested = params.get("tab") as Tab | null;
-  const tab: Tab = admin && requested && TABS.some((t) => t.key === requested) ? requested : "general";
+  const tab: Tab = requested && tabs.some((t) => t.key === requested) ? requested : "general";
   const go = (t: Tab) => router.replace(t === "general" ? pathname : `${pathname}?tab=${t}`, { scroll: false });
 
   return (
@@ -51,7 +56,7 @@ export function SettingsView() {
       {admin && (
         <div className="border-b" role="tablist">
           <div className="-mb-px flex gap-1 overflow-x-auto">
-            {TABS.map(({ key, label }) => (
+            {tabs.map(({ key, label }) => (
               <button key={key} role="tab" aria-selected={tab === key} onClick={() => go(key)}
                       className={cn("border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors",
                         tab === key ? "border-primary text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent")}>
@@ -63,6 +68,7 @@ export function SettingsView() {
       )}
       {tab === "users" ? <UsersAdmin manage={can(me, "users.manage")} />
         : tab === "roles" ? <RolesAdmin manage={can(me, "users.manage")} held={me.permissions} />
+        : tab === "sso" ? <SsoAdmin />
         : <GeneralSettings me={me} />}
     </div>
   );

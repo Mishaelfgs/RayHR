@@ -1,10 +1,13 @@
 import logging
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import CSRF_HEADER, Principal, get_principal
 from app.core.config import get_settings
+from app.core.errors import NotFoundError, PermissionDeniedError
 from app.core.rate_limit import SlidingWindowLimiter
 from app.database.session import system_session
 from app.models import Organisation, User
@@ -16,15 +19,16 @@ from app.schemas.auth import (
     PreferencesInput,
     RoleSummary,
 )
+from app.schemas.sso import SsoDiscoverInput, SsoDiscoverRead
 from app.schemas.users import (
     ChangePasswordInput,
     PasswordTokenInput,
     PasswordTokenRead,
     SetPasswordInput,
 )
-from app.services import accounts, audit
+from app.services import accounts, audit, sso
 from app.services.audit import Actor
-from app.services.auth import InvalidCredentials, authenticate, normalise_email
+from app.services.auth import InvalidCredentials, SsoRequired, authenticate, normalise_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 log = logging.getLogger("rayhr.auth")
@@ -103,6 +107,12 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Curren
         except InvalidCredentials:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                                 detail="Invalid email or password") from None
+        except SsoRequired:
+            login_limiter.reset(key)
+            account_limiter.reset(email)
+            raise PermissionDeniedError(
+                "Your organisation signs in with single sign-on. Use “Sign in with single "
+                "sign-on” instead.", code="sso_required") from None
         login_limiter.reset(key)
         account_limiter.reset(email)
         _set_session_cookie(response, token)
@@ -205,3 +215,69 @@ def change_password(data: ChangePasswordInput, request: Request, response: Respo
     db.refresh(user)
     principal.user = user
     return _current_user(principal, db)
+
+
+# --- Single sign-on (public: the person isn't signed in yet) -------------------------------
+
+def _sso_cookie_path() -> str:
+    return f"{_settings.api_v1_prefix}/auth/sso"
+
+
+def _to_login(code: str) -> RedirectResponse:
+    response = RedirectResponse(f"/login?sso_error={quote(code)}", status_code=303)
+    response.delete_cookie(sso.STATE_COOKIE, path=_sso_cookie_path())
+    return response
+
+
+@router.post("/sso/discover", response_model=SsoDiscoverRead)
+def sso_discover(payload: SsoDiscoverInput, request: Request) -> SsoDiscoverRead:
+    _require_csrf(request)
+    _limit(f"sso:{_ip(request)}")
+    with system_session() as db:
+        org = sso.find_for_email(db, payload.email)
+        if org is None:
+            raise NotFoundError("Single sign-on isn't set up for this email address. Sign in "
+                                "with your password, or ask your administrator.",
+                                code="sso_not_set_up")
+        params = f"org={quote(org.slug)}&login_hint={quote(normalise_email(payload.email))}"
+        if payload.next:
+            params += f"&next={quote(sso.safe_next(payload.next))}"
+        return SsoDiscoverRead(start_url=f"{_sso_cookie_path()}/start?{params}",
+                               organisation_name=org.name)
+
+
+@router.get("/sso/start")
+def sso_start(request: Request, org: str = Query(max_length=80),
+              next: str | None = Query(default=None, max_length=500),  # noqa: A002
+              login_hint: str | None = Query(default=None, max_length=320)):
+    _limit(f"sso:{_ip(request)}")
+    with system_session() as db:
+        try:
+            url, cookie = sso.start(db, org, next_path=next, login_hint=login_hint)
+        except sso.SsoFailure as f:
+            log.warning("SSO start failed: %s", f.detail)
+            return _to_login(f.code)
+    response = RedirectResponse(url, status_code=303)
+    response.set_cookie(sso.STATE_COOKIE, cookie, httponly=True,
+                        secure=_settings.auth_cookie_secure, samesite="lax",
+                        max_age=int(sso.STATE_TTL.total_seconds()), path=_sso_cookie_path())
+    return response
+
+
+@router.get("/sso/callback")
+def sso_callback(request: Request, code: str | None = Query(default=None, max_length=4000),
+                 state: str | None = Query(default=None, max_length=200),
+                 error: str | None = Query(default=None, max_length=200)):
+    _limit(f"sso:{_ip(request)}")
+    with system_session() as db:
+        try:
+            done = sso.callback(db, code=code, state=state, error=error,
+                                cookie=request.cookies.get(sso.STATE_COOKIE),
+                                ip_address=_ip(request),
+                                request_id=getattr(request.state, "request_id", None))
+        except sso.SsoFailure as f:
+            return _to_login(f.code)
+    response = RedirectResponse(sso.safe_next(done.next_path), status_code=303)
+    response.delete_cookie(sso.STATE_COOKIE, path=_sso_cookie_path())
+    _set_session_cookie(response, done.token)
+    return response

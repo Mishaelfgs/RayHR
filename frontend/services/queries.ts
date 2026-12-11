@@ -5,6 +5,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "@/lib/api";
 import type {
   LinkResult,
+  SsoConfigInput,
+  SsoOverview,
   PermissionInfo,
   RoleAdmin,
   UserAdmin,
@@ -1290,5 +1292,29 @@ export function useChangePassword() {
   return useMutation({
     mutationFn: (body: { current_password: string; new_password: string }) => api.post<CurrentUser>("/auth/me/password", body),
     onSuccess: (me) => qc.setQueryData(keys.me, me),
+  });
+}
+
+// --- Single sign-on ---------------------------------------------------------------------
+
+export const useSso = (enabled = true) =>
+  useQuery({ queryKey: ["sso"], queryFn: () => api.get<SsoOverview>("/sso"), enabled });
+
+export function useSaveSso() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SsoConfigInput) => api.put<SsoOverview>("/sso", body),
+    onSuccess: (data) => qc.setQueryData(["sso"], data),
+  });
+}
+
+export const useCheckSso = () =>
+  useMutation({ mutationFn: () => api.post<{ ok: boolean; message: string }>("/sso/check") });
+
+export function useDeleteSso() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete("/sso"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["sso"] }),
   });
 }

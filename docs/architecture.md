@@ -100,6 +100,37 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 - Password policy follows NIST SP 800-63B: length (12+) over composition rules, with
   common passwords and the person's email or name refused.
 
+## Single sign-on (Phase 7)
+- **OpenID Connect, authorization code with PKCE** (`services/sso.py`), one provider per
+  organisation in `sso_configs` (under RLS). The sign-in page posts the work email to
+  `/auth/sso/discover`, which finds the organisation by email domain (a domain belongs to
+  one organisation only). `/auth/sso/start` makes `state`, `nonce` and a PKCE verifier,
+  keeps them in a signed httpOnly cookie scoped to `/api/v1/auth/sso` for 10 minutes, and
+  redirects to the provider. `/auth/sso/callback` checks `state` against the cookie,
+  exchanges the code over a back channel (`client_secret_basic` when the provider
+  supports it) and validates the ID token: signature against the provider's JWKS
+  (asymmetric algorithms only), issuer, audience (and `azp` when there are several),
+  expiry with 60 s leeway, and nonce.
+- **Who gets in:** the email must be marked verified and in an allowed domain. The account
+  is found by the provider's `sub` first, then by email; the `sub` is stored on the
+  account at the first sign-in and a different `sub` for the same email is refused, so a
+  reassigned address at the provider can't take over an account. Changing the issuer
+  clears the links. Without a provisioning role only existing, active accounts get in;
+  a provisioning role can't hold `users.manage`, `organisation.manage` or
+  `agents.manage`. Deactivated accounts are refused.
+- **Requiring SSO** refuses password sign-in for everyone without `users.manage`. Those
+  accounts keep their password as break glass, and requiring SSO is refused unless one
+  with a password exists. Invitations then send the sign-in address; reset links are
+  refused.
+- **Fetching from the provider:** https only (http for localhost outside production), no
+  redirects, a 5 s timeout and a 512 KB cap; in production, hosts that resolve to
+  non-public addresses are refused (SSRF). Discovery documents and keys are cached for 10
+  minutes; an unknown `kid` triggers one refetch, for key rotation.
+- **Secrets:** the client secret is encrypted with Fernet under `RAYHR_SECRETS_KEY`, is
+  write-only in the API, and never reaches the audit trail. Every settings change, SSO
+  sign-in, refusal (also kept as the configuration's last error) and automatic account is
+  audited.
+
 ## Employee lifecycle and leave (Phase 3)
 - **Change history.** `PATCH /employees/{id}` diffs the record and writes one
   `employee_events` row per kind of change (job, department, position, manager, status),

@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     # Requests per signed-in person per minute, across every endpoint.
     api_rate_limit_per_minute: int = Field(default=600, ge=10)
 
+    # Encrypts stored integration secrets (the SSO client secret). A Fernet key:
+    # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    secrets_key: SecretStr | None = None
+
     # Rate-limit store. "auto": Redis when RAYHR_REDIS_URL is set, else this process only.
     # Production requires Redis unless "memory" is chosen for a single API instance.
     redis_url: SecretStr | None = None
@@ -80,7 +84,8 @@ class Settings(BaseSettings):
     # default: RayHR keeps its own run history, and traces would copy HR data elsewhere.
     ai_trace_export: bool = False
 
-    @field_validator("ai_api_key", "ai_base_url", "ai_model", "redis_url", mode="before")
+    @field_validator("ai_api_key", "ai_base_url", "ai_model", "redis_url", "secrets_key",
+                     mode="before")
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:
         # Docker Compose passes unset variables as empty strings.
