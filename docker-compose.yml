@@ -39,6 +39,21 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
 
+  worker:
+    # Runs automation workflows. Same image and settings as the backend.
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    command: ["python", "-m", "app.automation.worker"]
+    environment:
+      RAYHR_ENVIRONMENT: ${RAYHR_ENVIRONMENT:-development}
+      RAYHR_DATABASE_URL: postgresql+psycopg://${RAYHR_DB_USER:-rayhr}:${RAYHR_DB_PASSWORD}@db:5432/${RAYHR_DB_NAME:-rayhr}
+      RAYHR_JWT_SECRET: ${RAYHR_JWT_SECRET:?set in .env}
+      RAYHR_WORKER_POLL_SECONDS: ${RAYHR_WORKER_POLL_SECONDS:-5}
+    depends_on:
+      backend:
+        condition: service_started
+
   frontend:
     build:
       context: .

@@ -12,6 +12,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.automation.events import emit
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.models import Department, Employee, EmployeeEvent, Position
 from app.models.enums import EmployeeEventType, EmploymentStatus
@@ -96,6 +97,7 @@ def create_employee(db: Session, actor: Actor, data: EmployeeCreate, *,
                  entity_type="employee", entity_id=emp.id,
                  summary=f"Registered employee {emp.full_name} ({emp.employee_number})",
                  details={"job_title": emp.job_title, "status": emp.employment_status.value})
+    emit(db, actor, "employee.created", employee=emp)
     if commit:
         db.commit()
         db.refresh(emp)

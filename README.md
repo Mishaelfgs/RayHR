@@ -32,6 +32,7 @@ in control of every sensitive decision.
 | Performance: review cycles, goals with check-ins, self-assessment → manager review → acknowledgement, with human-only ratings and private drafts | ✅ tested; calibration and 360 feedback are planned |
 | Learning: course catalogue, self-enrolment and assignment, completions verified by the line manager or HR, certificate expiry, mandatory-training compliance with bulk assignment | ✅ tested; skills tracking and learning paths are planned |
 | Documents: employee records and company documents with four visibility levels, checked uploads, audited downloads, read acknowledgements, expiry tracking, and letter templates that generate PDFs from the employee record | ✅ tested; versioning, e-signature and approval-gated issuing are planned |
+| Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested; email delivery and scheduled HR jobs (accrual, future-dated terminations) are next |
 | Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing and AI screening are planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
 
@@ -47,7 +48,7 @@ backend/            FastAPI app (Python 3.12+, SQLAlchemy 2, Alembic, Pydantic v
   app/schemas/      Pydantic request/response schemas
   app/services/     deterministic HR business services (audit, people, dashboard, …)
   app/agents/       Phase 5: orchestrator + specialist agents (empty by design)
-  app/automation/   Phase 4: workflow engine (empty by design)
+  app/automation/   workflow engine: event catalogue, outbox, engine, worker
   app/knowledge/    Phase 6: ingestion + retrieval (empty by design)
   migrations/       Alembic migrations (incl. RLS policies + audit trigger)
   tests/            pytest suite (runs against a real Postgres)
@@ -94,7 +95,10 @@ uv sync
 uv run alembic upgrade head
 uv run python -m app.database.fixtures      # optional: labelled development data
 uv run uvicorn app.main:app --reload --port 8000
+uv run python -m app.automation.worker       # in a second terminal: runs workflows
 ```
+Workflow runs only move while the worker is running. The Automation Studio warns when
+runs are due and no worker has picked them up.
 API docs: http://localhost:8000/api/v1/docs
 
 ### 4. Frontend
@@ -127,7 +131,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 92 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, recruitment, performance
+cd backend && uv run pytest                  # 102 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
@@ -141,9 +145,9 @@ services and keys that are **not needed yet**:
 | Variable / service | Needed from | Notes |
 |---|---|---|
 | `RAYHR_OPENAI_API_KEY` | Phase 5 | When unset, RayHR reports the AI layer as *not configured*. |
-| SMTP / email provider | Phase 4 | Email delivery for notifications. |
-| Temporal | Phase 4 | Durable workflows. |
-| Object storage (S3-compatible) | Phase 3 | Documents module. |
+| SMTP / email provider | Phase 4 (next slice) | Email delivery for workflow notifications. |
+| Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
+| Object storage (S3-compatible) | Phase 7 | Document files are stored in Postgres under RLS until then. |
 | pgvector | Phase 6 | Already enabled in the Docker image. |
 
 ## Further reading

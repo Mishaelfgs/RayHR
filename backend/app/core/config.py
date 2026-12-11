@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool = False  # must be True behind HTTPS in production
     login_rate_limit_attempts: int = 5
     login_rate_limit_window_seconds: int = 60
+    # Automation worker: seconds between passes when there was nothing to do.
+    worker_poll_seconds: float = 5.0
 
     # CORS: the frontend normally proxies /api through Next.js, so this is only for
     # direct browser access during development.

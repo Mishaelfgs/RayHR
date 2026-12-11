@@ -5,7 +5,7 @@
 | 1 Foundation | Monorepo, backend, frontend, Postgres, auth, RBAC, tenant isolation, app shell, navigation | ✅ Done |
 | 2 Command Centre | Overview KPIs, approval centre, activity feed, AI command interface, workforce charts | ✅ Done on live data. Agent and automation panels show "not enabled" until Phases 4–5 |
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
-| 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | Planned |
+| 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ⏳ Engine, triggers, approval steps, retries, monitoring and the Studio done; email delivery and scheduled HR jobs next |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | Planned |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | Planned |
@@ -34,3 +34,16 @@
 
 Deferred to Phase 4 (needs the scheduler): future-dated terminations, leave accrual
 schedules and carry-over automation.
+
+## Phase 4 detail
+
+- ✅ **Workflow engine and Automation Studio:** event, schedule and manual triggers;
+  notify, request-approval, wait and condition steps; a Postgres outbox and leased
+  worker with retries and back-off; run history with step detail; starter templates.
+- ⏳ **Email delivery:** an outbox and SMTP sender for workflow notifications, with
+  per-person preferences.
+- ⏳ **Scheduled HR jobs:** future-dated terminations, leave accrual and carry-over, run
+  by the same worker.
+- Later: more step types once they can be made safe (e.g. creating a task or a
+  document from a template, always through an approval), visual canvas, and Temporal if
+  workflows outgrow the Postgres engine.

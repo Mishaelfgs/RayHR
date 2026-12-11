@@ -14,6 +14,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.approvals.service import create_approval, register_decision_handler
+from app.automation.catalogue import fmt_date
+from app.automation.events import emit
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.models import (
     Approval,
@@ -230,6 +232,8 @@ def _apply_termination(db: Session, approval: Approval, actor: Actor) -> None:
                  details={"termination_date": end.isoformat(),
                           "account_deactivated": bool(user),
                           "leave_requests_cancelled": cancelled})
+    emit(db, actor, "employee.terminated", employee=emp,
+         extra={"termination.date": fmt_date(end)})
 
 
 # --- Emergency contacts -----------------------------------------------------------------

@@ -18,6 +18,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.approvals.service import cancel_approval, create_approval, register_decision_handler
+from app.automation.catalogue import fmt_date
+from app.automation.events import emit
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.models import (
     Approval,
@@ -275,6 +277,11 @@ def submit_request(db: Session, actor: Actor, permissions: frozenset[str],
                  entity_type="leave_request", entity_id=req.id,
                  summary=f"{lt.name} requested for {emp.full_name}, {period} ({days:g} days)"
                          + ("" if lt.requires_approval else " — auto-approved by policy"))
+    emit(db, actor, "leave.requested", employee=emp, subject_type="leave_request",
+         subject_id=req.id, extra=_leave_fields(req, lt) | {"leave.status": req.status.value})
+    if req.status == LeaveRequestStatus.APPROVED:
+        emit(db, actor, "leave.approved", employee=emp, subject_type="leave_request",
+             subject_id=req.id, extra=_leave_fields(req, lt))
     db.commit()
     db.refresh(req)
     return req
@@ -299,6 +306,14 @@ def _apply_leave_decision(db: Session, approval: Approval, actor: Actor) -> None
     else:
         req.status = LeaveRequestStatus.REJECTED
     req.decision_note = approval.decision_note
+    emit(db, actor, f"leave.{req.status.value}", employee=req.employee,
+         subject_type="leave_request", subject_id=req.id,
+         extra=_leave_fields(req, req.leave_type))
+
+
+def _leave_fields(req: LeaveRequest, lt: LeaveType) -> dict[str, str]:
+    return {"leave.type": lt.name, "leave.start_date": fmt_date(req.start_date),
+            "leave.end_date": fmt_date(req.end_date), "leave.days": f"{float(req.days):g}"}
 
 
 def list_requests(db: Session, actor: Actor, permissions: frozenset[str], *,

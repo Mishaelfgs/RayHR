@@ -54,8 +54,10 @@ _MODULES = [
     ("documents", "Documents", "live", 3,
      "Employee and company documents with visibility levels, acknowledgements, audited "
      "downloads, and letter templates generated as PDF. E-signature is planned."),
-    ("automation", "Automation Studio", "planned", 4,
-     "Durable workflows with triggers, approvals, retries and monitoring."),
+    ("automation", "Automation Studio", "live", 4,
+     "Workflows started by HR events, schedules or by hand that notify people, ask for "
+     "approval, wait and check conditions, with retries and run monitoring. Email "
+     "delivery is planned."),
     ("agents", "AI Agents", "planned", 5,
      "Orchestrator and specialist agents using controlled backend tools."),
     ("knowledge", "Knowledge & Policies", "planned", 6, "Policy ingestion and grounded retrieval."),
