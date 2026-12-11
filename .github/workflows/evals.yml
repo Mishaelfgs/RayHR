@@ -1,0 +1,78 @@
+name: AI evaluation
+
+# Runs the AI evaluation suite against the real OpenAI model. It costs API credit, so it
+# only runs when started by hand (Actions → AI evaluation → Run workflow). It needs the
+# repository secret OPENAI_API_KEY, and uses a throwaway database.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Categories or case ids, comma-separated (blank = all)"
+        required: false
+        default: ""
+      rounds:
+        description: "Rounds (each case runs this many times)"
+        required: false
+        default: "1"
+      model:
+        description: "Model (blank = the Agents SDK default)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      RAYHR_ENVIRONMENT: test
+      RAYHR_DATABASE_URL: postgresql+psycopg://rayhr:rayhr@localhost:5432/rayhr_eval
+      RAYHR_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      RAYHR_AI_MODEL: ${{ inputs.model }}
+    steps:
+      - name: Check for the API key
+        run: |
+          if [ -z "$RAYHR_OPENAI_API_KEY" ]; then
+            echo "::error::Add the repository secret OPENAI_API_KEY to run the evaluation."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Create the evaluation database (non-superuser, so RLS applies)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE ROLE rayhr LOGIN PASSWORD 'rayhr' NOSUPERUSER NOBYPASSRLS;"
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_eval OWNER rayhr;"
+      - run: uv sync --frozen
+      - run: uv run alembic upgrade head
+      - name: Run the evaluation
+        env:
+          ONLY: ${{ inputs.only }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          args=(--rounds "$ROUNDS" --out eval-reports)
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          if [ -z "$RAYHR_AI_MODEL" ]; then unset RAYHR_AI_MODEL; fi
+          uv run python -m app.evals "${args[@]}"
+      - name: Add the report to the run summary
+        if: always()
+        run: cat eval-reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: backend/eval-reports/
+          if-no-files-found: ignore

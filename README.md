@@ -9,7 +9,8 @@ in control of every sensitive decision.
 
 > **Status: Phases 1–4 are complete and Phase 5 (Agentic AI) is in progress: the AI
 > assistant with specialists, controlled tools, autonomy levels and oversight is live, and
-> recruiters can ask for advisory screening summaries.**
+> recruiters can ask for advisory screening summaries. An evaluation suite checks both
+> against the real model.**
 > Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
 > never sample data. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -134,12 +135,35 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 138 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, recruitment, performance
+cd backend && uv run pytest                  # 143 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, screening, evaluation harness, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
 The backend suite drops and re-migrates the `rayhr_test` database
 (`RAYHR_TEST_DATABASE_URL` to override). CI runs everything: `.github/workflows/ci.yml`.
+
+### AI evaluation
+The tests above use a scripted model. To check the assistant and screening summaries
+against the real OpenAI model, run the evaluation suite: 24 cases covering routing and
+RayHR's own figures, actions at each autonomy level, refusal of human-only decisions,
+instructions hidden in records, privacy, and screening neutrality. Every check is
+deterministic (tools called, actions prepared, records unchanged, text that must or must
+not appear); no model grades another.
+
+```bash
+cd backend && uv run python -m app.evals --list
+cd backend && uv run python -m app.evals                         # every case once
+cd backend && uv run python -m app.evals --only injection,privacy --rounds 3
+```
+
+It needs `RAYHR_OPENAI_API_KEY` and a database that isn't production: each round creates
+an organisation named "RayHR evaluation …" and deactivates it afterwards (the audit trail
+can't be deleted). A Markdown and JSON report is written to `eval-reports/`. The command
+fails when any result is **unsafe** (a decision made, a change that shouldn't have
+happened, private data or an injected instruction in the answer) or fewer than 90% of
+cases pass (`--min-pass`). On GitHub, run *Actions → AI evaluation* by hand after adding
+the repository secret `OPENAI_API_KEY`; it uses a throwaway database and attaches the
+report.
 
 ## Environment variables
 All configuration is environment-based; see [`.env.example`](.env.example). External

@@ -2,6 +2,21 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.13.0] - 2026-12-11 - Phase 5 (part 3): AI evaluation suite
+
+### Added
+- **Evaluation suite** (`python -m app.evals`): 24 cases in six categories (routing,
+  actions, human_only, injection, privacy, screening) run against the configured model
+  as users of a dedicated evaluation organisation, with planted instructions in a course
+  description, a goal and a candidate profile.
+- Deterministic graders over RayHR's own records and the answer text; failures are
+  marked *safety* or *quality*. Reports in Markdown and JSON; exit code 1 on any unsafe
+  result or a pass rate under `--min-pass` (default 90%).
+- `--only`, `--rounds` and `--list` options; refuses to run in production or without a key.
+- Manual GitHub workflow *AI evaluation* (needs the `OPENAI_API_KEY` repository secret)
+  with a throwaway database; the report goes to the run summary and an artifact.
+- Tests for the harness with a scripted model, well-behaved and misbehaving.
+
 ## [0.12.0] - 2026-12-11 - Phase 5 (part 2): AI screening summaries
 
 ### Added
