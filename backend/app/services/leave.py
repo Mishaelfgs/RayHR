@@ -5,7 +5,13 @@ Every number here comes from rules, never from a model:
                     (0.5 for a half day)
   * entitlement   = annual entitlement pro-rated by calendar days employed in the year,
                     rounded to the nearest half day
-  * available     = entitlement + adjustments - taken (approved) - pending
+  * accrued       = for "upfront" types, the entitlement; for "monthly" types, the share
+                    of the year employed up to the end of the current month (or, when
+                    booking, the month the leave starts), rounded to the nearest half day
+  * available     = accrued + adjustments - taken (approved) - pending
+  * carry-over    = once a year a scheduled job moves min(unused, cap) days into the new
+                    year as a pair of adjustments; carried days not used by the type's
+                    deadline expire (days taken count against carried days first)
 Balances are computed on demand from these records, so they cannot drift.
 """
 
@@ -30,7 +36,14 @@ from app.models import (
     PublicHoliday,
     User,
 )
-from app.models.enums import ApprovalStatus, EmploymentStatus, LeaveRequestStatus, RiskLevel
+from app.models.enums import (
+    ApprovalStatus,
+    EmploymentStatus,
+    LeaveAccrual,
+    LeaveAdjustmentKind,
+    LeaveRequestStatus,
+    RiskLevel,
+)
 from app.schemas.leave import (
     AdjustmentCreate,
     HolidayCreate,
@@ -83,6 +96,35 @@ def prorated_entitlement(annual: Decimal, year: int, hire: date,
     return round_half(Decimal(annual) * employed / total)
 
 
+def end_of_month(d: date) -> date:
+    nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return nxt - timedelta(days=1)
+
+
+def accrued_entitlement(annual: Decimal, year: int, hire: date, termination: date | None,
+                        accrual: LeaveAccrual, through: date) -> Decimal:
+    """Entitlement earned for `year` by the end of `through`'s month (monthly accrual), or
+    the whole pro-rated entitlement (upfront)."""
+    if accrual == LeaveAccrual.UPFRONT:
+        return prorated_entitlement(annual, year, hire, termination)
+    year_start, year_end = date(year, 1, 1), date(year, 12, 31)
+    if through < year_start:
+        return Decimal(0)
+    cutoff = min(end_of_month(through), year_end)
+    start = max(hire, year_start)
+    end = min(termination or year_end, cutoff)
+    if end < start:
+        return Decimal(0)
+    total = (year_end - year_start).days + 1
+    return round_half(Decimal(annual) * ((end - start).days + 1) / total)
+
+
+def balance_date(year: int, today: date | None = None) -> date:
+    """The date a displayed balance for `year` is counted to: today, kept within the year."""
+    today = today or date.today()
+    return min(max(today, date(year, 1, 1)), date(year, 12, 31))
+
+
 # --- Queries ---------------------------------------------------------------------------
 
 def _holidays(db: Session, org_id: uuid.UUID, start: date, end: date) -> list[PublicHoliday]:
@@ -105,7 +147,8 @@ def _sum_days(db: Session, *where) -> Decimal:
 
 
 def compute_balance(db: Session, emp: Employee, lt: LeaveType, year: int,
-                    exclude_request: uuid.UUID | None = None) -> LeaveBalance:
+                    exclude_request: uuid.UUID | None = None,
+                    through: date | None = None) -> LeaveBalance:
     base = [LeaveRequest.employee_id == emp.id, LeaveRequest.leave_type_id == lt.id,
             func.extract("year", LeaveRequest.start_date) == year]
     if exclude_request:
@@ -116,14 +159,18 @@ def compute_balance(db: Session, emp: Employee, lt: LeaveType, year: int,
                                     .where(LeaveAdjustment.employee_id == emp.id,
                                            LeaveAdjustment.leave_type_id == lt.id,
                                            LeaveAdjustment.year == year)))
-    entitlement = available = None
+    entitlement = accrued = available = None
     if lt.tracks_balance:
-        entitlement = prorated_entitlement(Decimal(lt.annual_entitlement_days), year,
-                                           emp.hire_date, emp.termination_date)
-        available = entitlement + adjustments - taken - pending
+        annual = Decimal(lt.annual_entitlement_days)
+        entitlement = prorated_entitlement(annual, year, emp.hire_date, emp.termination_date)
+        accrued = accrued_entitlement(annual, year, emp.hire_date, emp.termination_date,
+                                      lt.accrual, through or balance_date(year))
+        available = accrued + adjustments - taken - pending
     return LeaveBalance(
         leave_type=LeaveTypeMini.model_validate(lt), year=year, tracks_balance=lt.tracks_balance,
+        accrual=lt.accrual,
         entitlement=float(entitlement) if entitlement is not None else None,
+        accrued=float(accrued) if accrued is not None else None,
         adjustments=float(adjustments), taken=float(taken), pending=float(pending),
         available=float(available) if available is not None else None,
     )
@@ -196,7 +243,7 @@ def preview(db: Session, actor: Actor, permissions: frozenset[str],
     days = working_days(data.start_date, data.end_date, hol_dates, data.half_day)
     dates = working_dates(data.start_date, data.end_date, hol_dates)
     problems = _problems(db, emp, lt, data, days)
-    bal = compute_balance(db, emp, lt, data.start_date.year)
+    bal = compute_balance(db, emp, lt, data.start_date.year, through=data.start_date)
     after = None if bal.available is None else float(Decimal(str(bal.available)) - days)
     approver = _approver_user(db, emp) if lt.requires_approval else None
     return {
@@ -229,7 +276,7 @@ def _problems(db: Session, emp: Employee, lt: LeaveType, data: LeaveRequestCreat
     if overlap:
         problems.append("Overlaps an existing pending or approved request")
     if lt.tracks_balance and days > 0:
-        bal = compute_balance(db, emp, lt, data.start_date.year)
+        bal = compute_balance(db, emp, lt, data.start_date.year, through=data.start_date)
         if bal.available is not None and Decimal(str(bal.available)) < days:
             problems.append(f"Insufficient {lt.name} balance: {bal.available:g} day(s) "
                             f"available, {days:g} requested")
@@ -298,7 +345,8 @@ def _apply_leave_decision(db: Session, approval: Approval, actor: Actor) -> None
         if emp.employment_status == EmploymentStatus.TERMINATED:
             raise BusinessRuleError("Employment has ended; the request cannot be approved")
         if lt.tracks_balance:
-            bal = compute_balance(db, emp, lt, req.start_date.year, exclude_request=req.id)
+            bal = compute_balance(db, emp, lt, req.start_date.year, exclude_request=req.id,
+                                  through=req.start_date)
             if bal.available is not None and Decimal(str(bal.available)) < req.days:
                 raise BusinessRuleError(
                     f"Balance is now insufficient ({bal.available:g} available)")
@@ -392,8 +440,17 @@ def list_types(db: Session, org_id: uuid.UUID, include_inactive: bool = False) -
     return list(db.scalars(stmt.order_by(LeaveType.name)))
 
 
+def _check_balance_rules(lt: LeaveType) -> None:
+    if not lt.tracks_balance and (lt.accrual != LeaveAccrual.UPFRONT
+                                  or Decimal(lt.carry_over_max_days or 0) > 0):
+        raise BusinessRuleError("Accrual and carry-over only apply to types that track a balance")
+    if lt.carry_over_expiry_month and not Decimal(lt.carry_over_max_days or 0):
+        raise BusinessRuleError("Set how many days carry over before choosing when they expire")
+
+
 def create_type(db: Session, actor: Actor, data: LeaveTypeCreate) -> LeaveType:
     lt = LeaveType(organisation_id=actor.organisation_id, **data.model_dump())
+    _check_balance_rules(lt)
     db.add(lt)
     try:
         db.flush()
@@ -415,11 +472,12 @@ def update_type(db: Session, actor: Actor, type_id: uuid.UUID,
     for f in data.model_fields_set:
         new = getattr(data, f)
         if new is None and f in ("name", "annual_entitlement_days", "requires_approval",
-                                 "is_active"):
+                                 "is_active", "accrual", "carry_over_max_days"):
             raise BusinessRuleError(f"{f} cannot be cleared")
         if getattr(lt, f) != new:
             changes[f] = {"from": str(getattr(lt, f)), "to": str(new)}
             setattr(lt, f, new)
+    _check_balance_rules(lt)
     if changes:
         audit.record(db, actor, action="leave.type_updated", category="leave",
                      entity_type="leave_type", entity_id=lt.id,
@@ -485,3 +543,102 @@ def list_adjustments(db: Session, org_id: uuid.UUID, employee_id: uuid.UUID,
     return list(db.scalars(select(LeaveAdjustment).where(
         LeaveAdjustment.organisation_id == org_id, LeaveAdjustment.employee_id == employee_id,
         LeaveAdjustment.year == year).order_by(LeaveAdjustment.created_at.desc())))
+
+
+# --- Year end (run by the scheduled jobs in app.automation.jobs) -------------------------
+
+def _has_adjustment(db: Session, emp_id: uuid.UUID, lt_id: uuid.UUID, year: int,
+                    kind: LeaveAdjustmentKind) -> bool:
+    return bool(db.scalar(select(func.count()).select_from(LeaveAdjustment).where(
+        LeaveAdjustment.employee_id == emp_id, LeaveAdjustment.leave_type_id == lt_id,
+        LeaveAdjustment.year == year, LeaveAdjustment.kind == kind)))
+
+
+def carry_over(db: Session, actor: Actor, from_year: int) -> dict:
+    """Move unused days of `from_year` into the next year, up to each type's cap. Pending
+    requests count as used. Idempotent: an employee and type are carried at most once."""
+    org_id = actor.organisation_id
+    to_year = from_year + 1
+    year_end = date(from_year, 12, 31)
+    types = list(db.scalars(select(LeaveType).where(
+        LeaveType.organisation_id == org_id, LeaveType.is_active, LeaveType.tracks_balance,
+        LeaveType.carry_over_max_days > 0)))
+    emps = list(db.scalars(select(Employee).where(
+        Employee.organisation_id == org_id, Employee.hire_date <= year_end,
+        or_(Employee.termination_date.is_(None), Employee.termination_date > year_end))))
+    carried: dict[str, float] = {}
+    people = 0
+    for lt in types:
+        cap = Decimal(lt.carry_over_max_days)
+        total = Decimal(0)
+        for emp in emps:
+            if _has_adjustment(db, emp.id, lt.id, to_year, LeaveAdjustmentKind.CARRY_OVER_IN):
+                continue
+            bal = compute_balance(db, emp, lt, from_year, through=year_end)
+            days = min(Decimal(str(bal.available or 0)), cap)
+            if days <= 0:
+                continue
+            db.add_all([
+                LeaveAdjustment(organisation_id=org_id, employee_id=emp.id, leave_type_id=lt.id,
+                                year=to_year, days=days, kind=LeaveAdjustmentKind.CARRY_OVER_IN,
+                                reason=f"Carried over from {from_year}: {bal.available:g} unused, "
+                                       f"up to {cap:g} carried",
+                                created_by_label=actor.label),
+                LeaveAdjustment(organisation_id=org_id, employee_id=emp.id, leave_type_id=lt.id,
+                                year=from_year, days=-days,
+                                kind=LeaveAdjustmentKind.CARRY_OVER_OUT,
+                                reason=f"Carried into {to_year}", created_by_label=actor.label),
+            ])
+            total += days
+            people += 1
+        if total:
+            carried[lt.name] = float(total)
+    if carried:
+        audit.record(db, actor, action="leave.carried_over", category="leave",
+                     summary=f"Carried unused {from_year} leave into {to_year}: " + ", ".join(
+                         f"{name} {days:g} days" for name, days in carried.items()),
+                     details={"from_year": from_year, "carried": carried})
+    db.commit()
+    return {"types": len(types), "adjustments": people, "carried_days": carried}
+
+
+def expire_carry_over(db: Session, actor: Actor, year: int, month: int) -> dict:
+    """Carried days of `year` for types whose deadline is the end of `month` that were not
+    used by then expire. Days taken (or requested) by the deadline use carried days first."""
+    org_id = actor.organisation_id
+    deadline = end_of_month(date(year, month, 1))
+    types = list(db.scalars(select(LeaveType).where(
+        LeaveType.organisation_id == org_id, LeaveType.carry_over_expiry_month == month)))
+    expired: dict[str, float] = {}
+    for lt in types:
+        total = Decimal(0)
+        for adj in db.scalars(select(LeaveAdjustment).where(
+                LeaveAdjustment.leave_type_id == lt.id, LeaveAdjustment.year == year,
+                LeaveAdjustment.kind == LeaveAdjustmentKind.CARRY_OVER_IN)).all():
+            if _has_adjustment(db, adj.employee_id, lt.id, year,
+                               LeaveAdjustmentKind.CARRY_OVER_EXPIRED):
+                continue
+            used = _sum_days(db, LeaveRequest.employee_id == adj.employee_id,
+                             LeaveRequest.leave_type_id == lt.id,
+                             LeaveRequest.status.in_(ACTIVE_STATUSES),
+                             LeaveRequest.start_date >= date(year, 1, 1),
+                             LeaveRequest.start_date <= deadline)
+            unused = Decimal(adj.days) - used
+            if unused <= 0:
+                continue
+            db.add(LeaveAdjustment(
+                organisation_id=org_id, employee_id=adj.employee_id, leave_type_id=lt.id,
+                year=year, days=-unused, kind=LeaveAdjustmentKind.CARRY_OVER_EXPIRED,
+                reason=f"Carried-over days not used by {deadline:%d %b %Y}",
+                created_by_label=actor.label))
+            total += unused
+        if total:
+            expired[lt.name] = float(total)
+    if expired:
+        audit.record(db, actor, action="leave.carry_over_expired", category="leave",
+                     summary=f"Expired unused carried-over {year} leave: " + ", ".join(
+                         f"{name} {days:g} days" for name, days in expired.items()),
+                     details={"year": year, "deadline": deadline.isoformat(),
+                              "expired": expired})
+    db.commit()
+    return {"types": len(types), "expired_days": expired}

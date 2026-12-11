@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.enums import LeaveRequestStatus
+from app.models.enums import LeaveAccrual, LeaveAdjustmentKind, LeaveRequestStatus
 from app.schemas.common import ORMModel
 from app.schemas.governance import UserRef
 
@@ -19,6 +19,9 @@ class LeaveTypeRead(ORMModel):
     requires_approval: bool
     is_active: bool
     colour: str | None
+    accrual: LeaveAccrual
+    carry_over_max_days: float
+    carry_over_expiry_month: int | None
 
 
 class LeaveTypeCreate(BaseModel):
@@ -30,6 +33,9 @@ class LeaveTypeCreate(BaseModel):
     is_paid: bool = True
     requires_approval: bool = True
     colour: str | None = Field(default=None, max_length=20)
+    accrual: LeaveAccrual = LeaveAccrual.UPFRONT
+    carry_over_max_days: float = Field(default=0, ge=0, le=366, multiple_of=0.5)
+    carry_over_expiry_month: int | None = Field(default=None, ge=1, le=12)
 
 
 class LeaveTypeUpdate(BaseModel):
@@ -39,6 +45,9 @@ class LeaveTypeUpdate(BaseModel):
     requires_approval: bool | None = None
     is_active: bool | None = None
     colour: str | None = Field(default=None, max_length=20)
+    accrual: LeaveAccrual | None = None
+    carry_over_max_days: float | None = Field(default=None, ge=0, le=366, multiple_of=0.5)
+    carry_over_expiry_month: int | None = Field(default=None, ge=1, le=12)
 
 
 class HolidayRead(ORMModel):
@@ -105,7 +114,10 @@ class LeaveBalance(BaseModel):
     leave_type: LeaveTypeMini
     year: int
     tracks_balance: bool
-    entitlement: float | None
+    accrual: LeaveAccrual
+    entitlement: float | None = Field(description="The whole year's pro-rated entitlement")
+    accrued: float | None = Field(
+        description="Entitlement earned so far: the whole entitlement for upfront types")
     adjustments: float
     taken: float
     pending: float
@@ -143,5 +155,6 @@ class AdjustmentRead(ORMModel):
     year: int
     days: float
     reason: str
+    kind: LeaveAdjustmentKind
     created_by_label: str
     created_at: datetime

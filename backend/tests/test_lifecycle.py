@@ -77,12 +77,13 @@ def test_termination_requires_approval_then_ends_employment(login, make_tenant):
     assert approval["risk_level"] == "high" and approval["status"] == "pending"
     # Still employed until a person decides
     assert c.get(f"/api/v1/employees/{emp.id}").json()["employment_status"] == "active"
-    # Duplicate request refused; future dates refused; HR officer cannot decide high risk
+    # Duplicate request refused; more than a year ahead refused; HR officer cannot decide
+    # high risk
     assert c.post(f"/api/v1/employees/{emp.id}/termination",
                   json={"termination_date": date.today().isoformat(),
                         "reason": "again"}).status_code == 409
     assert c.post(f"/api/v1/employees/{t.employees[2].id}/termination",
-                  json={"termination_date": (date.today() + timedelta(days=5)).isoformat(),
+                  json={"termination_date": (date.today() + timedelta(days=400)).isoformat(),
                         "reason": "Future"}).status_code == 422
     assert c.post(f"/api/v1/approvals/{approval['id']}/decision",
                   json={"decision": "approve"}).status_code == 403

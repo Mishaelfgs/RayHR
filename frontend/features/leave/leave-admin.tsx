@@ -19,7 +19,12 @@ import { formatDate, timeAgo } from "@/lib/utils";
 import {
   useAddAdjustment, useAddHoliday, useDeleteHoliday, useHolidays, useLeaveAdjustments, useLeaveTypes, useSaveLeaveType,
 } from "@/services/queries";
-import type { Holiday, LeaveType } from "@/types/api";
+import type { Holiday, LeaveAccrual, LeaveAdjustmentKind, LeaveType } from "@/types/api";
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const ADJUSTMENT_KIND: Record<LeaveAdjustmentKind, string | null> = {
+  manual: null, carry_over_in: "Carried over", carry_over_out: "Carried out", carry_over_expired: "Expired",
+};
 
 export function HolidayList({ year, canManage }: { year: number; canManage: boolean }) {
   const q = useHolidays(year);
@@ -126,6 +131,13 @@ export function LeaveTypesAdmin() {
                       {!t.is_active && <Badge variant="muted">Inactive</Badge>}
                       <Badge variant={t.is_paid ? "secondary" : "muted"}>{t.is_paid ? "Paid" : "Unpaid"}</Badge>
                       {!t.tracks_balance && <Badge variant="muted">No allowance</Badge>}
+                      {t.accrual === "monthly" && <Badge variant="outline">Builds up monthly</Badge>}
+                      {t.carry_over_max_days > 0 && (
+                        <Badge variant="outline">
+                          Carries over up to {t.carry_over_max_days} day{t.carry_over_max_days === 1 ? "" : "s"}
+                          {t.carry_over_expiry_month ? `, use by end of ${MONTHS[t.carry_over_expiry_month - 1]}` : ""}
+                        </Badge>
+                      )}
                       <Badge variant={t.requires_approval ? "outline" : "muted"}>{t.requires_approval ? "Needs approval" : "Auto-approved"}</Badge>
                     </div>
                   </TableCell>
@@ -152,11 +164,20 @@ function LeaveTypeForm({ type, onClose }: { type: LeaveType | null; onClose: () 
     annual_entitlement_days: String(type?.annual_entitlement_days ?? 0), tracks_balance: type?.tracks_balance ?? true,
     is_paid: type?.is_paid ?? true, requires_approval: type?.requires_approval ?? true, is_active: type?.is_active ?? true,
     colour: type?.colour ?? "#3161c9",
+    accrual: (type?.accrual ?? "upfront") as LeaveAccrual,
+    carry_over_max_days: String(type?.carry_over_max_days ?? 0),
+    carry_over_expiry_month: type?.carry_over_expiry_month ? String(type.carry_over_expiry_month) : "never",
   });
+  const tracks = type ? type.tracks_balance : v.tracks_balance;
+  const carries = Number(v.carry_over_max_days) > 0;
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const common = { name: v.name.trim(), description: v.description.trim() || null,
-                     annual_entitlement_days: Number(v.annual_entitlement_days), requires_approval: v.requires_approval, colour: v.colour };
+                     annual_entitlement_days: Number(v.annual_entitlement_days), requires_approval: v.requires_approval, colour: v.colour,
+                     ...(tracks ? {
+                       accrual: v.accrual, carry_over_max_days: Number(v.carry_over_max_days),
+                       carry_over_expiry_month: carries && v.carry_over_expiry_month !== "never" ? Number(v.carry_over_expiry_month) : null,
+                     } : {}) };
     const body = type ? { id: type.id, ...common, is_active: v.is_active }
       : { ...common, code: v.code.trim().toUpperCase(), tracks_balance: v.tracks_balance, is_paid: v.is_paid };
     save.mutate(body, { onSuccess: onClose });
@@ -190,6 +211,39 @@ function LeaveTypeForm({ type, onClose }: { type: LeaveType | null; onClose: () 
           <Input id="lt-colour" type="color" value={v.colour} onChange={(e) => setV({ ...v, colour: e.target.value })} className="h-9 w-20 p-1" />
         </FormField>
       </div>
+      {tracks && (
+        <fieldset className="grid gap-4 rounded-lg border p-3">
+          <legend className="px-1 text-sm font-medium">Balance rules</legend>
+          <FormField label="How the allowance becomes available" htmlFor="lt-accrual"
+                     hint={v.accrual === "monthly"
+                       ? "Days build up through the year, counted to the end of each month. Leave can be booked against what will have built up by the month it starts."
+                       : "The whole year's allowance is available from 1 January (pro-rated for joiners and leavers)."}>
+            <Select value={v.accrual} onValueChange={(a) => setV({ ...v, accrual: a as LeaveAccrual })}>
+              <SelectTrigger id="lt-accrual" className="sm:w-64"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="upfront">All at the start of the year</SelectItem>
+                <SelectItem value="monthly">Builds up monthly</SelectItem>
+              </SelectContent>
+            </Select>
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="Carry over up to (days)" htmlFor="lt-carry" hint="Unused days moved into the next year on 1 January. 0: none.">
+              <Input id="lt-carry" type="number" min={0} max={366} step={0.5} required value={v.carry_over_max_days}
+                     onChange={(e) => setV({ ...v, carry_over_max_days: e.target.value })} />
+            </FormField>
+            <FormField label="Carried days must be used by" htmlFor="lt-expiry" hint={carries ? "Days taken count against carried days first." : "Set a carry-over first."}>
+              <Select value={carries ? v.carry_over_expiry_month : "never"} disabled={!carries}
+                      onValueChange={(m) => setV({ ...v, carry_over_expiry_month: m })}>
+                <SelectTrigger id="lt-expiry"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="never">No deadline</SelectItem>
+                  {MONTHS.map((m, i) => <SelectItem key={m} value={String(i + 1)}>End of {m}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </FormField>
+          </div>
+        </fieldset>
+      )}
       <div className="grid gap-2.5">
         {!type && <Checkbox id="lt-track" checked={v.tracks_balance} onChange={(b) => setV({ ...v, tracks_balance: b })}
                             label="Tracks an allowance" description="Off for types like sickness that are recorded but not capped." />}
@@ -270,7 +324,10 @@ export function AdjustmentsAdmin({ year }: { year: number }) {
               <ul className="divide-y text-sm">
                 {history.data.map((a) => (
                   <li key={a.id} className="flex justify-between gap-3 py-2">
-                    <span>{types.data?.find((t) => t.id === a.leave_type_id)?.name ?? "Leave"} · {a.reason}</span>
+                    <span>
+                      {types.data?.find((t) => t.id === a.leave_type_id)?.name ?? "Leave"} · {a.reason}
+                      {ADJUSTMENT_KIND[a.kind] && <Badge variant="outline" className="ml-1.5">{ADJUSTMENT_KIND[a.kind]}</Badge>}
+                    </span>
                     <span className="text-muted-foreground shrink-0 text-xs">
                       <span className="text-foreground tabular-nums">{a.days > 0 ? "+" : ""}{a.days}</span> · {a.created_by_label}, {timeAgo(a.created_at)}
                     </span>

@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { isoDate } from "@/lib/utils";
-import { useRequestTermination } from "@/services/queries";
+import { formatDate, isoDate } from "@/lib/utils";
+import { useCancelTermination, useRequestTermination } from "@/services/queries";
 import type { EmployeeDetail } from "@/types/api";
 
 /**
@@ -19,7 +19,9 @@ import type { EmployeeDetail } from "@/types/api";
 export function TerminationDialog({ employee, open, onOpenChange }: {
   employee: EmployeeDetail; open: boolean; onOpenChange: (v: boolean) => void;
 }) {
-  const today = isoDate(new Date());
+  const now = new Date();
+  const today = isoDate(now);
+  const latest = isoDate(new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()));
   const [date, setDate] = useState(today);
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -52,8 +54,10 @@ export function TerminationDialog({ employee, open, onOpenChange }: {
               <DialogTitle>Termination request submitted</DialogTitle>
               <DialogDescription>
                 {employee.full_name}&apos;s employment is unchanged until an HR manager approves the request in the
-                Approval Centre. On approval, the record is closed, their sign-in is revoked and leave after
-                the last day is cancelled.
+                Approval Centre. On approval, leave after the last day is cancelled.{" "}
+                {date > today
+                  ? <>Employment then ends automatically the night after {formatDate(date)}: the record is closed and their sign-in is revoked. Until then, HR can withdraw the leaving date.</>
+                  : <>The record is closed and their sign-in is revoked at once.</>}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter><Button onClick={() => close(false)}>Done</Button></DialogFooter>
@@ -68,8 +72,8 @@ export function TerminationDialog({ employee, open, onOpenChange }: {
               </DialogDescription>
             </DialogHeader>
             <FormField label="Last day of employment" htmlFor="term-date" required
-                       hint="Today or earlier. Future-dated terminations need the scheduler, which arrives in Phase 4.">
-              <Input id="term-date" type="date" required value={date} max={today} min={employee.hire_date}
+                       hint="Up to a year ahead. A future last day is scheduled: employment ends automatically the night after it.">
+              <Input id="term-date" type="date" required value={date} max={latest} min={employee.hire_date}
                      onChange={(e) => setDate(e.target.value)} className="sm:w-48" />
             </FormField>
             <FormField label="Reason" htmlFor="term-reason" required hint="Shown to the approver and kept in the audit trail.">
@@ -89,6 +93,42 @@ export function TerminationDialog({ employee, open, onOpenChange }: {
             </DialogFooter>
           </form>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Withdraws a scheduled last day before employment has ended. */
+export function CancelTerminationDialog({ employee, open, onOpenChange }: {
+  employee: EmployeeDetail; open: boolean; onOpenChange: (v: boolean) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const m = useCancelTermination(employee.id);
+  function close(v: boolean) {
+    onOpenChange(v);
+    if (!v) { setReason(""); m.reset(); }
+  }
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent>
+        <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); m.mutate({ reason: reason.trim() }, { onSuccess: () => close(false) }); }}>
+          <DialogHeader>
+            <DialogTitle>Withdraw leaving date</DialogTitle>
+            <DialogDescription>
+              {employee.full_name} stays employed and keeps their sign-in. Leave that was cancelled when the
+              leaving date was approved isn&apos;t restored.
+            </DialogDescription>
+          </DialogHeader>
+          <FormField label="Reason" htmlFor="cancel-term-reason" required hint="Kept in the history and the audit trail.">
+            <Textarea id="cancel-term-reason" required minLength={3} maxLength={1000} rows={3} value={reason}
+                      onChange={(e) => setReason(e.target.value)} />
+          </FormField>
+          <FormError message={m.error?.message} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => close(false)}>Keep leaving date</Button>
+            <Button type="submit" disabled={m.isPending || reason.trim().length < 3}>{m.isPending ? "Withdrawing…" : "Withdraw"}</Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

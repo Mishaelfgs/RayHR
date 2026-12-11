@@ -76,12 +76,15 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 - **Termination** is never a direct edit. `POST /employees/{id}/termination` creates a
   high-risk approval. On approval the record is closed, the linked sign-in is
   deactivated (its sessions revoked) and leave after the last day is cancelled.
-  Future-dated terminations wait for the Phase 4 scheduler.
+  A last day up to a year ahead is scheduled instead: see *Scheduled jobs guardrails*.
 - **Leave rules** (`services/leave.py`) are plain code:
   - working days are weekdays minus the organisation's public holidays (0.5 for a
     half day);
   - entitlement is the annual figure pro-rated by days employed in the year, rounded
     to the nearest half day;
+  - with monthly accrual, the entitlement available on a date is the pro-rated share
+    for the months up to the end of that month (a booking is checked against its start
+    date);
   - available = entitlement + adjustments − approved − pending.
 
   Balances are computed from records on every read, so they cannot drift. A request
@@ -242,6 +245,35 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 - **Who can see what.** The delivery log (recipients, subjects, status, errors, not
   bodies) needs `workflows.read`; retrying needs `workflows.manage`. Email rows are
   tenant-scoped with RLS like everything else.
+
+## Scheduled jobs guardrails (Phase 4)
+- **Built in, not configurable.** Three jobs live in `app/automation/jobs.py`: ending
+  employment after a scheduled last day (daily), carrying unused leave over (yearly,
+  1 January) and expiring carried-over leave (monthly). Each runs through the same
+  service functions people use, never raw SQL on HR tables.
+- **Once per period.** A run is a `scheduled_job_runs` row keyed by organisation, job and
+  period (a date, `YYYY-MM` or `YYYY`), claimed with `INSERT … ON CONFLICT` and a
+  10-minute lease, so two workers can't both run it. Failed runs retry after 1, 5, 15
+  and 60 minutes; after five attempts HR managers are alerted in-app and by email, and
+  can retry from Automation Studio › Scheduled jobs. Past failed periods are retried, so
+  a worker that was down catches up.
+- **Idempotent writes.** Automatic leave adjustments carry a `kind` (`carry_over_in`,
+  `carry_over_out`, `carry_over_expired`) with a unique index per employee, type and
+  year, so a re-run can't add days twice. Carry-over writes a pair: −n on the old year
+  and +n on the new one, so both years' balances stay true. Pending requests count as
+  used. Expiry counts leave taken (or pending) from 1 January to the deadline against
+  the carried days first and removes only what is left.
+- **Accrual is computed, not posted.** Monthly accrual is a rule in the balance
+  calculation, so there is no job that could miss a month or double-post one.
+- **System actor and audit.** Jobs act as a system actor labelled "Scheduled job: …" in
+  each organisation's own tenant session (RLS applies) and in its time zone; every
+  change is audited like a person's.
+- **Terminations.** An approved termination with a future last day is recorded as
+  *scheduled* (event and audit) and emits `employee.leaving`; the person keeps access
+  until the day after their last day, when the job finalises it exactly as an immediate
+  termination (status, sign-in deactivated, sessions revoked, later leave cancelled,
+  `employee.terminated`). HR can withdraw a scheduled termination with a reason before
+  then. Last days more than a year ahead are refused.
 
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor

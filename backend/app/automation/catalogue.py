@@ -46,8 +46,13 @@ EVENTS: dict[str, EventDef] = {e.key: e for e in [
     EventDef("employee.created", "Employee added",
              "A new employee record is created, including hires from recruitment.",
              EMPLOYEE_FIELDS),
+    EventDef("employee.leaving", "Leaving date set",
+             "A termination with a future last day is approved. Employment ends "
+             "automatically after that day.",
+             EMPLOYEE_FIELDS | {"termination.date": "Last day of employment"}),
     EventDef("employee.terminated", "Employment ended",
-             "A termination is approved and the employment ends.",
+             "Employment ends: at once when a termination is approved on or after the last "
+             "day, otherwise the night after the last day.",
              EMPLOYEE_FIELDS | {"termination.date": "Last day of employment"}),
     EventDef("leave.requested", "Leave requested",
              "Someone requests leave (or it is approved automatically by policy).",

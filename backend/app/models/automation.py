@@ -27,7 +27,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, OrganisationScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models._types import str_enum
-from app.models.enums import WorkflowRunStatus, WorkflowStepStatus, WorkflowTrigger
+from app.models.enums import (
+    JobRunStatus,
+    WorkflowRunStatus,
+    WorkflowStepStatus,
+    WorkflowTrigger,
+)
 from app.models.identity import User
 
 
@@ -145,3 +150,29 @@ class WorkflowStepRun(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ScheduledJobRun(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
+    """One run of a built-in scheduled HR job for one organisation and period (e.g. a day
+    or a year). The unique key makes each period run at most once, whichever worker
+    claims it."""
+
+    __tablename__ = "scheduled_job_runs"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "job_key", "period", name="uq_job_runs_period"),
+        Index("ix_job_runs_org_started", "organisation_id", "started_at"),
+    )
+
+    job_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    period: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[JobRunStatus] = mapped_column(
+        str_enum(JobRunStatus, "job_run_status"), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict,
+                                          server_default=text("'{}'::jsonb"))
+    error: Mapped[str | None] = mapped_column(Text)

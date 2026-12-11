@@ -129,6 +129,13 @@ function AutomationOverview() {
                 : s.next_scheduled_at ? `Next scheduled run ${formatDate(s.next_scheduled_at)}.` : "No scheduled workflows."}{" "}
               <Link href="/automation" className="text-primary hover:underline">Open the Studio</Link>
             </p>
+            {!!s.jobs_failed && (
+              <p className="text-destructive mt-1.5 flex items-center gap-1.5 text-xs">
+                <CalendarClock className="size-3.5" />
+                {s.jobs_failed} scheduled job run{s.jobs_failed === 1 ? "" : "s"} failed.
+                <Link href="/automation?tab=jobs" className="text-primary hover:underline">Review</Link>
+              </p>
+            )}
             <p className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-xs">
               <Mail className="size-3.5" />
               {s.email_mode === "not_configured" ? "Email delivery isn't set up: notifications stay in RayHR."

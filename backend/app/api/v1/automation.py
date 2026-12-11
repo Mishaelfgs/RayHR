@@ -3,11 +3,13 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.api.deps import Principal, require, require_any
-from app.models.enums import WorkflowRunStatus
+from app.models.enums import JobRunStatus, WorkflowRunStatus
 from app.schemas.automation import (
     AutomationSummary,
     CancelRunInput,
     Catalogue,
+    JobInfo,
+    JobRunRead,
     ManualRunInput,
     RunDetail,
     RunRead,
@@ -128,3 +130,28 @@ def cancel(run_id: uuid.UUID, data: CancelRunInput, request: Request,
            principal: Principal = Manager):
     db = request.state.db
     return _detail(db, svc.cancel(db, principal.actor, run_id, data.reason))
+
+
+# --- Scheduled HR jobs --------------------------------------------------------------------
+
+@router.get("/jobs", response_model=list[JobInfo])
+def list_jobs(request: Request, principal: Principal = Reader):
+    return svc.list_jobs(request.state.db, principal.actor)
+
+
+@router.get("/jobs/runs", response_model=Page[JobRunRead])
+def list_job_runs(
+    request: Request, job: str | None = Query(default=None, max_length=40),
+    status_: JobRunStatus | None = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1), page_size: int = Query(default=25, ge=1, le=100),
+    principal: Principal = Reader,
+):
+    items, total = svc.list_job_runs(request.state.db, principal.actor, job_key=job,
+                                     status=status_, page=page, page_size=page_size)
+    return Page(items=[JobRunRead.model_validate(r) for r in items], total=total, page=page,
+                page_size=page_size)
+
+
+@router.post("/jobs/runs/{run_id}/retry", response_model=JobRunRead)
+def retry_job_run(run_id: uuid.UUID, request: Request, principal: Principal = Manager):
+    return svc.retry_job_run(request.state.db, principal.actor, run_id)

@@ -7,17 +7,19 @@ from sqlalchemy import (
     Date,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, OrganisationScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models._types import str_enum
-from app.models.enums import LeaveRequestStatus
+from app.models.enums import LeaveAccrual, LeaveAdjustmentKind, LeaveRequestStatus
 from app.models.people import Employee
 
 
@@ -26,6 +28,9 @@ class LeaveType(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Ba
     __table_args__ = (
         UniqueConstraint("organisation_id", "code", name="uq_leave_types_org_code"),
         CheckConstraint("annual_entitlement_days >= 0", name="entitlement_non_negative"),
+        CheckConstraint("carry_over_max_days >= 0", name="carry_over_non_negative"),
+        CheckConstraint("carry_over_expiry_month BETWEEN 1 AND 12",
+                        name="carry_over_expiry_month_valid"),
     )
 
     code: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -38,6 +43,14 @@ class LeaveType(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Ba
     requires_approval: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     colour: Mapped[str | None] = mapped_column(String(20))
+    accrual: Mapped[LeaveAccrual] = mapped_column(
+        str_enum(LeaveAccrual, "leave_accrual"), nullable=False, default=LeaveAccrual.UPFRONT,
+        server_default=LeaveAccrual.UPFRONT.value)
+    # Unused days moved into the next year on 1 January (0: none).
+    carry_over_max_days: Mapped[float] = mapped_column(
+        Numeric(5, 1), nullable=False, default=0, server_default=text("0"))
+    # Carried days not used by the end of this month of the new year expire (None: never).
+    carry_over_expiry_month: Mapped[int | None] = mapped_column(Integer)
 
 
 class PublicHoliday(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
@@ -91,8 +104,13 @@ class LeaveAdjustment(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMix
     """Manual credit (+) or debit (-) to a balance, e.g. carry-over. Always audited."""
 
     __tablename__ = "leave_adjustments"
-    __table_args__ = (CheckConstraint("days <> 0", name="days_non_zero"),
-                      Index("ix_leave_adjustments_employee_year", "employee_id", "year"))
+    __table_args__ = (
+        CheckConstraint("days <> 0", name="days_non_zero"),
+        Index("ix_leave_adjustments_employee_year", "employee_id", "year"),
+        # Scheduled jobs write each automatic adjustment at most once.
+        Index("uq_leave_adjustments_automatic", "employee_id", "leave_type_id", "year", "kind",
+              unique=True, postgresql_where=text("kind <> 'manual'")),
+    )
 
     employee_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
@@ -104,3 +122,6 @@ class LeaveAdjustment(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMix
     days: Mapped[float] = mapped_column(Numeric(5, 1), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     created_by_label: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[LeaveAdjustmentKind] = mapped_column(
+        str_enum(LeaveAdjustmentKind, "leave_adjustment_kind"), nullable=False,
+        default=LeaveAdjustmentKind.MANUAL, server_default=LeaveAdjustmentKind.MANUAL.value)
