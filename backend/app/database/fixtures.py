@@ -511,6 +511,90 @@ def seed_attendance(db, org: Organisation) -> bool:
     return True
 
 
+def seed_learning(db, org: Organisation) -> bool:
+    """Learning fixtures: a small course catalogue with three mandatory courses, completion
+    history recorded by HR (some expiring or expired, so the compliance report has gaps),
+    a completion from employee@ waiting for their manager, and open assignments. Idempotent."""
+    from app.models import Course
+    from app.models.enums import CourseDelivery
+    from app.schemas.learning import (
+        AssignInput,
+        CompleteInput,
+        CourseCreate,
+        EnrolInput,
+        RecordCompletionInput,
+    )
+    from app.services import learning
+
+    if db.scalar(select(Course.id).where(Course.organisation_id == org.id).limit(1)):
+        return False
+    users = {u.email.split("@")[0]: u for u in
+             db.scalars(select(User).where(User.organisation_id == org.id))}
+    hr, mgr, emp = users.get("hr.manager"), users.get("manager"), users.get("employee")
+    if not (hr and mgr and emp and mgr.employee_id and emp.employee_id):
+        return False
+    db.info["org_id"] = org.id
+
+    def actor(u: User) -> Actor:
+        return Actor(ActorType.USER, u.id, u.full_name, org.id)
+
+    hr_perms = frozenset({"learning.manage", "learning.participate"})
+    me_perms = frozenset({"learning.participate"})
+    D = CourseDelivery
+    catalogue = [
+        ("SEC-101", "Information security essentials", D.ONLINE, "Security", 45, 12, False,
+         True, "Phishing, passwords, device security and reporting incidents."),
+        ("DP-101", "Data protection basics", D.ONLINE, "Compliance", 30, 24, False, True,
+         "Handling personal data lawfully, subject access requests and breach reporting."),
+        ("FIRE-1", "Fire safety and evacuation", D.CLASSROOM, "Health & safety", 60, 12, True,
+         True, "Fire wardens, evacuation routes and extinguisher use. Bring your badge."),
+        ("LEAD-201", "Leading your first team", D.VIRTUAL, "Leadership", 240, None, False,
+         False, "Four live sessions on one-to-ones, feedback and delegation."),
+        ("ENG-310", "Writing good design documents", D.SELF_STUDY, "Engineering", 90, None,
+         False, False, "Reading list and a practice design doc reviewed by a peer."),
+        ("EXT-CLOUD", "Cloud architecture certification", D.EXTERNAL, "Engineering", None, 36,
+         True, False, "An external certification. Upload proof to HR when you pass."),
+    ]
+    courses = {}
+    for code, title, delivery, cat, mins, valid, verify, mandatory, desc in catalogue:
+        courses[code] = learning.create_course(db, actor(hr), CourseCreate(
+            code=code, title=title, delivery=delivery, category=cat, duration_minutes=mins,
+            validity_months=valid, verification_required=verify, mandatory=mandatory,
+            self_enrol=code not in ("LEAD-201",), description=desc,
+            provider="External provider" if delivery == D.EXTERNAL else None))
+    today = learning.today(db, org.id)
+    rng = random.Random(f"learning-{org.slug}")
+    staff = db.scalars(select(Employee).where(
+        Employee.organisation_id == org.id,
+        Employee.employment_status == EmploymentStatus.ACTIVE)).all()
+    for code, share, max_age in (("SEC-101", 0.75, 420), ("DP-101", 0.6, 800)):
+        for e in staff:
+            if e.id in (hr.employee_id, emp.employee_id) or rng.random() > share:
+                continue
+            done = max(today - timedelta(days=rng.randint(20, max_age)), e.hire_date)
+            if done > today:
+                continue
+            learning.record_completion(db, actor(hr), RecordCompletionInput(
+                course_id=courses[code].id, employee_id=e.id, completed_on=done,
+                note="Imported from the previous learning system"))
+    # employee@: a fire-safety course from their manager, completed and awaiting
+    # verification; security training assigned by HR; a self-study course under way.
+    fire = learning.assign(db, actor(mgr), me_perms, AssignInput(
+        course_id=courses["FIRE-1"].id, employee_ids=[emp.employee_id],
+        note="Everyone on the third floor, please."))["created"][0]
+    learning.complete(db, actor(emp), me_perms, fire.id, CompleteInput(
+        completed_on=today - timedelta(days=1), note="Session with the building warden."))
+    learning.assign(db, actor(hr), hr_perms, AssignInput(
+        course_id=courses["SEC-101"].id, employee_ids=[emp.employee_id],
+        due_date=today + timedelta(days=5)))
+    doc = learning.enrol(db, actor(emp), courses["ENG-310"].id, EnrolInput())
+    learning.start(db, actor(emp), me_perms, doc.id)
+    learning.assign(db, actor(hr), hr_perms, AssignInput(
+        course_id=courses["LEAD-201"].id, employee_ids=[mgr.employee_id],
+        due_date=today + timedelta(days=60), note="Part of the new-manager programme."))
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
@@ -524,6 +608,7 @@ def main() -> None:
                 added = seed_recruitment(db, org) or added
                 added = seed_performance(db, org) or added
                 added = seed_attendance(db, org) or added
+                added = seed_learning(db, org) or added
             print("Added missing fixtures to the existing development data." if added
                   else "Fixtures already present; nothing to do.")
             return
@@ -548,6 +633,7 @@ def main() -> None:
             seed_recruitment(db, org)
             seed_performance(db, org)
             seed_attendance(db, org)
+            seed_learning(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"
