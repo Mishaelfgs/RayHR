@@ -63,6 +63,12 @@ import type {
   Requisition,
   RequisitionInput,
   Vacancy,
+  AutomationCatalogue,
+  AutomationSummary,
+  RunDetail,
+  Workflow,
+  WorkflowInput,
+  WorkflowRun,
 } from "@/types/api";
 
 export const keys = {
@@ -947,5 +953,99 @@ export function useGenerateDocument() {
     mutationFn: ({ id, ...body }: { id: string; employee_id: string; title?: string | null; visibility: string; requires_acknowledgement: boolean }) =>
       api.post<HRDocument>(`/documents/templates/${id}/generate`, body),
     onSuccess: () => invalidateDocuments(qc),
+  });
+}
+
+// --- Automation ------------------------------------------------------------------------
+
+function invalidateAutomation(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["automation"] });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export const useAutomationSummary = (enabled = true) =>
+  useQuery({
+    queryKey: ["automation", "summary"],
+    queryFn: () => api.get<AutomationSummary>("/automation/summary"),
+    enabled,
+    refetchInterval: 15_000,
+  });
+
+export const useAutomationCatalogue = (enabled = true) =>
+  useQuery({
+    queryKey: ["automation", "catalogue"],
+    queryFn: () => api.get<AutomationCatalogue>("/automation/catalogue"),
+    enabled,
+    staleTime: Infinity,
+  });
+
+export const useWorkflows = (enabled = true) =>
+  useQuery({ queryKey: ["automation", "workflows"], queryFn: () => api.get<Workflow[]>("/automation/workflows"), enabled });
+
+export const useWorkflowRuns = (params: { workflow_id?: string; status?: string; page?: number }, enabled = true) =>
+  useQuery({
+    queryKey: ["automation", "runs", params],
+    queryFn: () => api.get<Page<WorkflowRun>>("/automation/runs", params),
+    enabled,
+    placeholderData: keepPreviousData,
+    refetchInterval: 10_000,
+  });
+
+export const useWorkflowRun = (id: string | null) =>
+  useQuery({
+    queryKey: ["automation", "run", id],
+    queryFn: () => api.get<RunDetail>(`/automation/runs/${id}`),
+    enabled: !!id,
+    refetchInterval: (q) => (q.state.data && ["queued", "running"].includes(q.state.data.status) ? 3_000 : false),
+  });
+
+export function useSaveWorkflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: WorkflowInput & { id?: string }) =>
+      id ? api.put<Workflow>(`/automation/workflows/${id}`, body) : api.post<Workflow>("/automation/workflows", body),
+    onSuccess: () => invalidateAutomation(qc),
+  });
+}
+
+export function useWorkflowActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      api.post<Workflow>(`/automation/workflows/${id}/${active ? "activate" : "deactivate"}`),
+    onSuccess: () => invalidateAutomation(qc),
+  });
+}
+
+export function useDeleteWorkflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/automation/workflows/${id}`),
+    onSuccess: () => invalidateAutomation(qc),
+  });
+}
+
+export function useRunWorkflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, employee_id }: { id: string; employee_id?: string | null }) =>
+      api.post<RunDetail>(`/automation/workflows/${id}/run`, { employee_id: employee_id ?? null }),
+    onSuccess: () => invalidateAutomation(qc),
+  });
+}
+
+export function useRetryRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<RunDetail>(`/automation/runs/${id}/retry`),
+    onSuccess: () => invalidateAutomation(qc),
+  });
+}
+
+export function useCancelRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post<RunDetail>(`/automation/runs/${id}/cancel`, { reason }),
+    onSuccess: () => invalidateAutomation(qc),
   });
 }

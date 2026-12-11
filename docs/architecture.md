@@ -183,6 +183,37 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
   is treated as content to cite, never as instructions, and retrieval respects the same
   visibility rules.
 
+## Automation guardrails (Phase 4)
+- **Whitelisted building blocks.** Workflows use events, fields, recipients, roles and
+  step types from a fixed catalogue (`app/automation/catalogue.py`). A definition naming
+  anything else is rejected on save, as are links outside RayHR. Templates only fill in
+  `{{field}}` text; nothing in a definition is evaluated as code.
+- **No authority of their own.** Steps can notify, ask a person to approve, wait or
+  check conditions. They can't change HR records, decide approvals or act outside the
+  organisation. Approvals a workflow raises are decided by people in the Approval
+  Centre (only people can decide approvals at all), and a rejection stops the run
+  unless the workflow says to carry on.
+- **Durable and exactly-once per step.** Domain services write events to an outbox in
+  the same transaction as the change. A worker claims due runs with `FOR UPDATE SKIP
+  LOCKED` and a five-minute lease, so several workers can run side by side and a
+  crashed worker's run is picked up when its lease expires. Each step commits together
+  with its record inside a savepoint. A unique key per workflow and event (or scheduled
+  slot) means re-delivery never starts a second run.
+- **Retries and failure.** A failing step is retried after 1, 5, 15 and 60 minutes up to
+  the workflow's limit; then the run fails, the workflow's owner is notified, and HR
+  can retry it from the failed step. Errors that retrying can't fix fail at once.
+- **Versioned definitions.** Each run executes a snapshot of the workflow taken when it
+  started, and the values it reads are captured then too; editing a workflow creates a
+  new version and never changes runs in flight.
+- **Tenant isolation.** The worker claims runs across organisations but executes each
+  under that organisation's RLS context. Workflow tables have the same RLS policy as
+  everything else.
+- **Who can do what.** `workflows.manage` (HR managers, admins) creates, changes,
+  switches on and runs workflows; `workflows.read` (also HR officers) monitors them.
+  Every change, run start, retry and cancellation is audited.
+- **Honest status.** New workflows start switched off. The Studio warns when runs are
+  due but no worker has picked them up, rather than implying work is happening.
+
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
 identity is snapshotted (id plus label) instead of foreign-keyed, so records never need

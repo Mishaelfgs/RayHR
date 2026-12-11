@@ -783,3 +783,128 @@ export interface DocTemplate extends TemplateInput {
   updated_at: string;
   placeholders: string[];
 }
+
+// --- Automation ------------------------------------------------------------------------
+
+export type WorkflowTrigger = "event" | "schedule" | "manual";
+export type RunStatus = "queued" | "running" | "waiting" | "completed" | "stopped" | "failed" | "cancelled";
+export type StepStatus = "succeeded" | "failed" | "waiting" | "stopped";
+export type ConditionOp = "equals" | "not_equals" | "contains" | "is_empty" | "is_not_empty";
+
+export interface WfCondition {
+  field: string;
+  op: ConditionOp;
+  value?: string | null;
+}
+
+export interface WfRecipient {
+  kind: "employee" | "manager" | "role" | "user";
+  role?: string | null;
+  user_id?: string | null;
+}
+
+export type WfStep =
+  | { type: "notify"; recipients: WfRecipient[]; title: string; body?: string | null; link?: string | null }
+  | { type: "request_approval"; title: string; description?: string | null; approver: "manager" | "hr"; on_reject: "stop" | "continue" }
+  | { type: "wait"; days: number; hours: number }
+  | { type: "condition"; conditions: WfCondition[]; match: "all" | "any" };
+
+export interface WfSchedule {
+  frequency: "daily" | "weekly" | "monthly";
+  time: string;
+  weekday?: number | null;
+  day?: number | null;
+}
+
+export interface WorkflowInput {
+  name: string;
+  description?: string | null;
+  trigger_type: WorkflowTrigger;
+  trigger_event?: string | null;
+  schedule?: WfSchedule | null;
+  conditions: WfCondition[];
+  steps: WfStep[];
+  max_attempts: number;
+}
+
+export interface Workflow extends WorkflowInput {
+  id: string;
+  is_active: boolean;
+  version: number;
+  next_run_at: string | null;
+  created_at: string;
+  updated_at: string;
+  updated_by_name: string | null;
+  runs_total: number;
+  last_run_at: string | null;
+  last_run_status: RunStatus | null;
+  needs_employee: boolean;
+  can_delete: boolean;
+}
+
+export interface StepRun {
+  id: string;
+  step_index: number;
+  step_type: string;
+  attempt: number;
+  status: StepStatus;
+  summary: string;
+  output: Record<string, unknown>;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface WorkflowRun {
+  id: string;
+  workflow_id: string;
+  workflow_name: string;
+  workflow_version: number;
+  trigger: WorkflowTrigger;
+  status: RunStatus;
+  current_step: number;
+  step_count: number;
+  attempts: number;
+  next_attempt_at: string | null;
+  waiting_approval_id: string | null;
+  last_error: string | null;
+  outcome: string | null;
+  subject: string | null;
+  started_by_name: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface RunDetail extends WorkflowRun {
+  definition: { name: string; steps: WfStep[]; max_attempts: number };
+  context: Record<string, string | null>;
+  steps: StepRun[];
+}
+
+export interface Option {
+  key: string;
+  label: string;
+}
+
+export interface AutomationCatalogue {
+  events: { key: string; label: string; description: string; has_employee: boolean; fields: Option[] }[];
+  common_fields: Option[];
+  manual_fields: Option[];
+  step_types: Option[];
+  recipients: Option[];
+  roles: Option[];
+  approvers: Option[];
+  operators: Option[];
+  templates: WorkflowInput[];
+}
+
+export interface AutomationSummary {
+  active_workflows: number;
+  runs_7d: number;
+  completed_7d: number;
+  failed_7d: number;
+  waiting: number;
+  queued: number;
+  next_scheduled_at: string | null;
+  stalled: number;
+}

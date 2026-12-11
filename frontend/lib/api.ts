@@ -15,6 +15,23 @@ export class ApiError extends Error {
   }
 }
 
+const STEP_TAGS = new Set(["notify", "request_approval", "wait", "condition"]);
+
+/** "Step 2 › title: String should have at least 2 characters" from a FastAPI 422 item. */
+function describeValidation(d: { msg: string; loc?: (string | number)[] }): string {
+  const msg = d.msg.replace(/^Value error, /, "");
+  const parts: string[] = [];
+  const loc = (d.loc ?? []).slice(d.loc?.[0] === "body" ? 1 : 0);
+  for (let i = 0; i < loc.length; i++) {
+    const part = loc[i];
+    if (typeof part === "number") {
+      const prev = String(loc[i - 1] ?? "");
+      parts[parts.length - 1] = `${prev === "steps" ? "Step" : prev.replace(/_/g, " ")} ${part + 1}`;
+    } else if (!STEP_TAGS.has(part)) parts.push(part.replace(/_/g, " "));
+  }
+  return parts.length ? `${parts.join(" › ")}: ${msg}` : msg;
+}
+
 type Query = Record<string, string | number | boolean | null | undefined>;
 
 function buildUrl(path: string, query?: Query): string {
@@ -45,7 +62,7 @@ async function request<T>(method: string, path: string, opts: { query?: Query; b
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     if (typeof data?.detail === "string") message = data.detail;
-    else if (Array.isArray(data?.detail)) message = data.detail.map((d: { msg: string }) => d.msg).join("; ");
+    else if (Array.isArray(data?.detail)) message = data.detail.map(describeValidation).join("; ");
     throw new ApiError(res.status, message, data?.code);
   }
   return data as T;

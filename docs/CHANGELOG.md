@@ -2,6 +2,35 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.8.0] - 2026-12-11 - Phase 4 (part 1): Workflow engine and Automation Studio
+
+### Added
+- **Workflows** (`/automation/workflows`): triggered by an HR event (employee added,
+  employment ended, leave requested/approved/rejected, course completed, company
+  document published), on a daily, weekly or monthly schedule in the organisation's
+  time zone, or by hand. Optional start conditions on the event's fields.
+- **Steps:** in-app notification (to the employee, their manager or everyone with a
+  role, with `{{field}}` text), request approval (manager or HR; stop or continue on
+  rejection), wait (days and hours) and condition.
+- **Engine:** transactional outbox for events, idempotent runs, a worker
+  (`python -m app.automation.worker`) that leases runs with `SKIP LOCKED`, per-step
+  savepoints, retries with back-off, failure alerts, and versioned run snapshots.
+- **Monitoring** (`/automation/runs`, `/automation/summary`): run history with
+  step-by-step detail, retry of failed runs, cancellation with a reason (withdrawing a
+  pending approval), and a warning when no worker is picking up due runs.
+- **Frontend:** `/automation` with workflow cards, a builder with starter templates,
+  field insertion and step reordering, run history and a run drawer. The Command
+  Centre's automation panel now shows live figures.
+- **Permissions:** `workflows.read` (HR officers and up); `workflows.manage` now
+  covers creating, switching on and running workflows (migration `0008`, which also
+  adds RLS on the four new tables).
+- **Dev fixtures:** the five starter workflows, four switched on. No run history is
+  invented.
+- Docker Compose `worker` service; `RAYHR_WORKER_POLL_SECONDS`.
+
+### Changed
+- API validation errors now say which field failed, e.g. "Step 2 › title: …".
+
 ## [0.7.0] - 2026-12-11 - Phase 3 (part 6): Documents
 
 ### Added

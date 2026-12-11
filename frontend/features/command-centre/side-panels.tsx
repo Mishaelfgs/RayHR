@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate } from "@/lib/utils";
-import { useCapabilities } from "@/services/queries";
+import { can } from "@/lib/permissions";
+import { useAutomationSummary, useCapabilities, useMe } from "@/services/queries";
 import type { DashboardSummary } from "@/types/api";
 
 export function UpcomingEvents({ data }: { data?: DashboardSummary }) {
@@ -54,46 +55,83 @@ export function UpcomingEvents({ data }: { data?: DashboardSummary }) {
   );
 }
 
-/** Agent activity and automation overview: shows real status from the capability registry. */
+/** Agent activity (not built yet: says so) and the live automation overview. */
 export function OperationsReadiness() {
   const { data } = useCapabilities();
-  const mod = (k: string) => data?.modules.find((m) => m.key === k);
-  const items = [
-    { key: "agents", icon: Bot, title: "AI agent activity", metrics: ["Active agents", "Completed tasks", "Awaiting approval", "Failed tasks"], href: "/agents" },
-    { key: "automation", icon: Workflow, title: "Automation overview", metrics: ["Active workflows", "Recent runs", "Scheduled tasks", "Failed runs"], href: "/automation" },
-  ];
+  const agents = data?.modules.find((m) => m.key === "agents");
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      {items.map((it) => {
-        const m = mod(it.key);
-        return (
-          <Card key={it.key}>
-            <CardHeader>
-              <div>
-                <CardTitle>{it.title}</CardTitle>
-                <CardDescription>{m?.detail ?? "Loading…"}</CardDescription>
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>AI agent activity</CardTitle>
+            <CardDescription>{agents?.detail ?? "Loading…"}</CardDescription>
+          </div>
+          {agents && <Badge variant="muted">Phase {agents.phase}</Badge>}
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-2">
+            {["Active agents", "Completed tasks", "Awaiting approval", "Failed tasks"].map((label) => (
+              <div key={label} className="rounded-lg border border-dashed px-3 py-2.5">
+                <p className="text-muted-foreground text-[11px]">{label}</p>
+                <p className="text-muted-foreground mt-1 text-sm">Not enabled</p>
               </div>
-              {m && <Badge variant="muted">Phase {m.phase}</Badge>}
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-2">
-                {it.metrics.map((label) => (
-                  <div key={label} className="rounded-lg border border-dashed px-3 py-2.5">
-                    <p className="text-muted-foreground text-[11px]">{label}</p>
-                    <p className="text-muted-foreground mt-1 text-sm">Not enabled</p>
-                  </div>
-                ))}
-              </div>
-              <p className="text-muted-foreground mt-3 flex items-center gap-1.5 text-xs">
-                <it.icon className="size-3.5" />
-                No {it.key === "agents" ? "agents" : "workflows"} run in this deployment yet, so there is nothing to report.{" "}
-                <Link href={it.href} className="text-primary hover:underline">Learn more</Link>
-              </p>
-            </CardContent>
-          </Card>
-        );
-      })}
+            ))}
+          </div>
+          <p className="text-muted-foreground mt-3 flex items-center gap-1.5 text-xs">
+            <Bot className="size-3.5" />
+            No agents run in this deployment yet, so there is nothing to report.{" "}
+            <Link href="/agents" className="text-primary hover:underline">Learn more</Link>
+          </p>
+        </CardContent>
+      </Card>
+      <AutomationOverview />
     </div>
   );
 }
 
+function AutomationOverview() {
+  const { data: me } = useMe();
+  const allowed = can(me, "workflows.read") || can(me, "workflows.manage");
+  const { data: s, isLoading } = useAutomationSummary(allowed);
+  const tiles = s ? [
+    { label: "Workflows switched on", value: s.active_workflows },
+    { label: "Runs in the last 7 days", value: s.runs_7d },
+    { label: "Waiting for a person or timer", value: s.waiting },
+    { label: "Failed in the last 7 days", value: s.failed_7d, warn: s.failed_7d > 0 },
+  ] : [];
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Automation overview</CardTitle>
+          <CardDescription>Workflow runs from the Automation Studio.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {!allowed ? (
+          <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+            <Workflow className="size-4" /> Automation figures are shown to HR.
+          </p>
+        ) : isLoading || !s ? <Skeleton className="h-32" /> : (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {tiles.map((t) => (
+                <div key={t.label} className="rounded-lg border px-3 py-2.5">
+                  <p className="text-muted-foreground text-[11px]">{t.label}</p>
+                  <p className={"mt-1 text-lg font-semibold tabular-nums" + (t.warn ? " text-destructive" : "")}>{t.value}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-muted-foreground mt-3 flex items-center gap-1.5 text-xs">
+              <Workflow className="size-3.5" />
+              {s.stalled ? `${s.stalled} due run(s) are waiting for the automation worker to start.`
+                : s.next_scheduled_at ? `Next scheduled run ${formatDate(s.next_scheduled_at)}.` : "No scheduled workflows."}{" "}
+              <Link href="/automation" className="text-primary hover:underline">Open the Studio</Link>
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
