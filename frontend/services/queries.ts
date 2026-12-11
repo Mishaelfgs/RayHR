@@ -4,6 +4,12 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  AssignResult,
+  ComplianceReport,
+  Course,
+  CourseAssignment,
+  CourseInput,
+  LearningSummary,
   AbsenceReport,
   AttendanceCorrection,
   AttendanceStatus,
@@ -742,5 +748,102 @@ export function useSaveAttendanceSettings() {
   return useMutation({
     mutationFn: (body: { tracking_from: string | null }) => api.put<{ tracking_from: string | null }>("/attendance/settings", body),
     onSuccess: () => invalidateAttendance(qc),
+  });
+}
+
+// ---- Learning -------------------------------------------------------------------------------
+
+function invalidateLearning(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["learning"] });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export const useLearningSummary = (enabled = true) =>
+  useQuery({ queryKey: ["learning", "summary"], queryFn: () => api.get<LearningSummary>("/learning/summary"), enabled });
+
+export const useCourses = (params: { include_archived?: boolean; q?: string }, enabled = true) =>
+  useQuery({
+    queryKey: ["learning", "courses", params],
+    queryFn: () => api.get<Course[]>("/learning/courses", { ...params, q: params.q || undefined }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useAssignments = (
+  params: { scope: "mine" | "team" | "all"; state?: string; course_id?: string; employee_id?: string; page?: number },
+  enabled = true,
+) =>
+  useQuery({
+    queryKey: ["learning", "assignments", params],
+    queryFn: () => api.get<Page<CourseAssignment>>("/learning/assignments", { ...params, page_size: 50 }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useCompliance = (enabled = true) =>
+  useQuery({ queryKey: ["learning", "compliance"], queryFn: () => api.get<ComplianceReport>("/learning/compliance"), enabled });
+
+export function useSaveCourse() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, code, ...body }: CourseInput & { id?: string; code?: string }) =>
+      id ? api.put<Course>(`/learning/courses/${id}`, body) : api.post<Course>("/learning/courses", { ...body, code }),
+    onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+export function useCourseActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      api.post<Course>(`/learning/courses/${id}/${active ? "restore" : "archive"}`),
+    onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+export function useEnrol() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ courseId, due_date }: { courseId: string; due_date?: string | null }) =>
+      api.post<CourseAssignment>(`/learning/courses/${courseId}/enrol`, { due_date: due_date || null }),
+    onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+export function useAssignCourse() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { course_id: string; employee_ids: string[]; due_date?: string | null; note?: string | null }) =>
+      api.post<AssignResult>("/learning/assignments", body),
+    onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+export function useAssignMandatory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (courseId: string) => api.post<AssignResult>(`/learning/courses/${courseId}/assign-mandatory`),
+    onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+export function useRecordCompletion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { course_id: string; employee_id: string; completed_on: string; note: string }) =>
+      api.post<CourseAssignment>("/learning/assignments/record", body),
+    onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+export function useAssignmentAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, body }: {
+      id: string;
+      action: "start" | "complete" | "verify" | "cancel";
+      body?: Record<string, unknown>;
+    }) => api.post<CourseAssignment>(`/learning/assignments/${id}/${action}`, body),
+    onSuccess: () => invalidateLearning(qc),
   });
 }

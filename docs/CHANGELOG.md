@@ -2,6 +2,30 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.6.0] - 2026-12-11 - Phase 3 (part 5): Learning
+
+### Added
+- **Course catalogue** (`/learning/courses`): delivery type, duration, provider, link,
+  validity in months, verification, self-enrolment and mandatory audience by department.
+  Courses are archived rather than deleted.
+- **Assignments** (`/learning/assignments`): self-enrolment, assignment by line managers
+  (direct reports) and HR (anyone) with a due date and message, start, complete,
+  withdraw. Skipped people are listed with the reason.
+- **Verification:** for courses that ask for it, the line manager or HR confirms or
+  rejects (with a reason) each reported completion.
+- **Recorded completions** (`POST /learning/assignments/record`): HR records learning
+  done elsewhere with evidence; it counts as verified by them.
+- **Certificate expiry:** completion date + validity months, fixed at completion.
+- **Compliance** (`GET /learning/compliance`): per mandatory course, who is up to date,
+  expiring, assigned, overdue, expired or not assigned, and one-step assignment to
+  everyone who needs it (`/learning/courses/{id}/assign-mandatory`).
+- **Permissions:** `learning.participate` and `learning.manage` (migration `0006`, which
+  also adds RLS on the new tables).
+- **Frontend:** `/learning` with My learning, Catalogue, My team / Everyone and
+  Compliance tabs, plus course, assignment, completion, verification and record dialogs.
+- **Dev fixtures:** six courses (three mandatory), imported completion history with
+  gaps, and a completion from `employee@` waiting for their manager.
+
 ## [0.5.0] - 2026-12-10 - Phase 3 (part 4): Attendance
 
 ### Added

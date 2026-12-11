@@ -30,6 +30,7 @@ in control of every sensitive decision.
 | Leave: types, public holidays, pro-rated balances, adjustments, requests routed to the line manager with live working-day preview, cancellation | ✅ tested |
 | Attendance: clock in and out, timesheets, corrections approved by the line manager, HR manual records with reasons, absence report | ✅ tested; shift rotas and payroll export are planned |
 | Performance: review cycles, goals with check-ins, self-assessment → manager review → acknowledgement, with human-only ratings and private drafts | ✅ tested; calibration and 360 feedback are planned |
+| Learning: course catalogue, self-enrolment and assignment, completions verified by the line manager or HR, certificate expiry, mandatory-training compliance with bulk assignment | ✅ tested; skills tracking and learning paths are planned |
 | Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing and AI screening are planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
 
@@ -125,7 +126,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 80 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, recruitment, performance
+cd backend && uv run pytest                  # 85 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
