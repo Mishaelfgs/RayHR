@@ -81,7 +81,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
         "name": "Employee",
         "description": "Self-service access.",
         "permissions": {"organisation.read", "employees.read", "departments.read",
-                        "leave.request", "performance.participate",
+                        "agents.use", "leave.request", "performance.participate",
                         "attendance.record", "learning.participate", "documents.access"},
     },
 }

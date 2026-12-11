@@ -38,11 +38,10 @@ def test_employee_role_cannot_read_governance_data(login, make_tenant, path):
     assert login(t.users["employee"]).get(path).status_code == 403
 
 
-def test_agent_commands_require_permission_and_report_unavailable(login, make_tenant):
+def test_agent_requests_report_unavailable_without_a_key(login, make_tenant):
     t = make_tenant()
-    r = login(t.users["employee"]).post("/api/v1/agents/commands", json={"instruction": "hi"})
-    assert r.status_code == 403
-    r = login(t.users["hr_officer"]).post("/api/v1/agents/commands",
+    r = login(t.users["hr_officer"]).post("/api/v1/agents/ask",
                                           json={"instruction": "Show leave requests"})
     # No simulated agent output: the endpoint says plainly that AI is not available.
     assert r.status_code == 503 and r.json()["code"] == "ai_unavailable"
+

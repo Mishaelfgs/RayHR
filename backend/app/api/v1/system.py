@@ -1,9 +1,8 @@
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import func, or_, select, text
 
 from app.api.deps import Principal, get_principal, require
-from app.core.errors import ServiceUnavailableError
 from app.database.session import SessionLocal
 from app.models import Department, Organisation
 from app.schemas.auth import OrganisationSummary
@@ -70,18 +69,3 @@ def global_search(request: Request, q: str = Query(min_length=2, max_length=100)
         hits += [SearchHit(type="department", id=str(d.id), title=d.name, subtitle=d.code,
                            href=f"/people?department={d.id}") for d in depts]
     return hits
-
-
-class AgentCommand(BaseModel):
-    instruction: str = Field(min_length=1, max_length=4000)
-
-
-@router.post("/agents/commands", tags=["agents"])
-def submit_agent_command(payload: AgentCommand,
-                         _: Principal = Depends(require("agents.use"))) -> dict:
-    """Entry point for natural-language instructions.
-
-    The orchestration layer is delivered in Phase 5. Until then this endpoint reports
-    unavailability honestly rather than simulating an agent response.
-    """
-    raise ServiceUnavailableError(get_capabilities().ai.detail, code="ai_unavailable")

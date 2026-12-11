@@ -970,3 +970,120 @@ export interface JobInfo {
   cadence: string;
   last_run: JobRun | null;
 }
+
+// --- AI assistant (Phase 5) -------------------------------------------------------------
+
+export type AutonomyLevel = "assist" | "recommend" | "execute_with_approval" | "controlled_autonomy";
+export type AgentRunStatus = "running" | "completed" | "failed" | "blocked";
+export type AgentStepKind = "tool" | "handoff" | "guardrail";
+export type AgentStepStatus = "ok" | "denied" | "error";
+export type ActionRisk = "low" | "medium" | "high";
+export type AgentActionStatus = "suggested" | "proposed" | "executed" | "dismissed" | "failed";
+
+export interface AgentStatus {
+  configured: boolean;
+  enabled: boolean;
+  can_use: boolean;
+  level: AutonomyLevel;
+  model: string | null;
+  runs_today: number;
+  daily_run_limit: number;
+}
+
+export interface AgentAction {
+  id: string;
+  action: string;
+  risk: ActionRisk;
+  status: AgentActionStatus;
+  title: string;
+  details: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  created_at: string;
+  decided_at: string | null;
+  href: string;
+}
+
+export interface AgentStep {
+  seq: number;
+  kind: AgentStepKind;
+  agent: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  status: AgentStepStatus;
+  summary: string | null;
+  duration_ms: number;
+}
+
+export interface AgentRun {
+  id: string;
+  conversation_id: string;
+  instruction: string;
+  status: AgentRunStatus;
+  autonomy_level: AutonomyLevel;
+  answer: string | null;
+  error: string | null;
+  agents: string[];
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  started_at: string;
+  finished_at: string | null;
+  steps: AgentStep[];
+  actions: AgentAction[];
+}
+
+export interface AgentConversation {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentConversationDetail extends AgentConversation {
+  runs: AgentRun[];
+}
+
+export interface OversightRun {
+  id: string;
+  user_name: string | null;
+  status: AgentRunStatus;
+  autonomy_level: AutonomyLevel;
+  agents: string[];
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  started_at: string;
+  finished_at: string | null;
+  error: string | null;
+  steps: { kind: AgentStepKind; agent: string; name: string; status: AgentStepStatus }[];
+  actions: { action: string; risk: ActionRisk; status: AgentActionStatus; title: string }[];
+}
+
+export interface AgentPolicy {
+  enabled: boolean;
+  default_level: AutonomyLevel;
+  role_levels: Record<string, AutonomyLevel>;
+  daily_run_limit: number;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export type AgentPolicyInput = Omit<AgentPolicy, "updated_at" | "updated_by">;
+
+export interface AgentCatalogue {
+  levels: { key: AutonomyLevel; label: string; description: string }[];
+  roles: { key: string; label: string }[];
+  specialists: { key: string; label: string; description: string }[];
+  actions: { key: string; label: string; risk: ActionRisk; permission: string }[];
+}
+
+export interface AgentSummary {
+  configured: boolean;
+  enabled: boolean;
+  runs_7d: number;
+  failed_7d: number;
+  people_7d: number;
+  actions_proposed_7d: number;
+  actions_executed_7d: number;
+}

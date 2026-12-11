@@ -2,6 +2,34 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.11.0] - 2026-12-11 - Phase 5 (part 1): AI assistant
+
+### Added
+- **RayHR Assistant** (OpenAI Agents SDK) on the Command Centre and the new AI Agents page:
+  answers from RayHR data through specialists for people, time off, learning,
+  performance and recruitment, with a "How I answered" trail of every lookup.
+- **Prepared changes:** request leave, cancel your own leave and enrol in a self-enrol
+  course, shown as cards with RayHR's own figures (working days, balance before and
+  after, approver). They run through the usual services and are audited.
+- **Autonomy levels** (Assist, Recommend, Execute with approval, Controlled autonomy) per
+  organisation and per role, a daily request limit, and an on/off switch, in AI Agents ›
+  Settings (`agents.manage`).
+- **Oversight** for `agents.manage`: every request with who, outcome, specialists, tools
+  and changes, but not the conversation text; a summary on the Command Centre.
+- API: `GET /agents/status`, `POST /agents/ask`, `GET /agents/conversations[/{id}]`,
+  `POST /agents/actions/{id}/confirm|dismiss`, `GET|PUT /agents/policy`,
+  `GET /agents/runs`, `GET /agents/summary`, `GET /agents/catalogue`.
+- Settings `RAYHR_AI_MODEL`, `RAYHR_AI_TIMEOUT_SECONDS`, `RAYHR_AI_MAX_TURNS`,
+  `RAYHR_AI_TRACE_EXPORT`.
+- Migration `0011`: agent policies, conversations, runs, steps and actions (with RLS);
+  the Employee role gains `agents.use`.
+- Tests run the real SDK loop against the SDK's scripted test model.
+
+### Changed
+- `POST /agents/commands` (which only reported "not enabled") is replaced by
+  `POST /agents/ask`. Without `RAYHR_OPENAI_API_KEY` it still answers `503 ai_unavailable`.
+- The AI Agents module is no longer marked *Soon*.
+
 ## [0.10.0] - 2026-12-11 - Phase 4 (part 3): Scheduled HR jobs
 
 ### Added

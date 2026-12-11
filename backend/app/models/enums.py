@@ -227,3 +227,50 @@ class JobRunStatus(enum.StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+
+
+class AutonomyLevel(enum.StrEnum):
+    """How far RayHR's AI assistant may go, from answering only to acting on its own.
+
+    Every level acts only through RayHR's own tools, as the person who asked, with their
+    permissions. Decisions reserved for people (approvals, hiring, ratings, terminations,
+    pay) have no tool at any level.
+    """
+
+    ASSIST = "assist"  # answers questions; proposes nothing
+    RECOMMEND = "recommend"  # suggests actions the person carries out themselves
+    EXECUTE_WITH_APPROVAL = "execute_with_approval"  # prepares actions the person confirms
+    CONTROLLED_AUTONOMY = "controlled_autonomy"  # low-risk actions run; others are confirmed
+
+
+class AgentRunStatus(enum.StrEnum):
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    BLOCKED = "blocked"  # a guardrail stopped the answer
+
+
+class AgentStepKind(enum.StrEnum):
+    TOOL = "tool"
+    HANDOFF = "handoff"
+    GUARDRAIL = "guardrail"
+
+
+class AgentStepStatus(enum.StrEnum):
+    OK = "ok"
+    DENIED = "denied"  # the person lacks the permission the tool needs
+    ERROR = "error"
+
+
+class ActionRisk(enum.StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class AgentActionStatus(enum.StrEnum):
+    SUGGESTED = "suggested"  # recommend level: the person does it themselves
+    PROPOSED = "proposed"  # waiting for the person to confirm
+    EXECUTED = "executed"
+    DISMISSED = "dismissed"
+    FAILED = "failed"

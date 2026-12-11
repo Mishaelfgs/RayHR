@@ -58,8 +58,10 @@ _MODULES = [
      "Workflows started by HR events, schedules or by hand that notify people, ask for "
      "approval, wait and check conditions, with retries and run monitoring. Approval and "
      "workflow notifications can be emailed once SMTP is configured."),
-    ("agents", "AI Agents", "planned", 5,
-     "Orchestrator and specialist agents using controlled backend tools."),
+    ("agents", "AI Agents", "live", 5,
+     "An HR assistant with specialists for people, time off, learning, performance and "
+     "recruitment. It uses RayHR's own permission-checked tools and prepares changes that "
+     "people confirm, within the organisation's autonomy setting."),
     ("knowledge", "Knowledge & Policies", "planned", 6, "Policy ingestion and grounded retrieval."),
     ("intelligence", "Workforce Intelligence", "live", 6,
      "Headcount and department analytics are live; deeper analytics arrive in Phase 6."),
@@ -68,18 +70,27 @@ _MODULES = [
 
 
 def get_capabilities() -> Capabilities:
-    key_present = get_settings().openai_api_key is not None
+    from app.agents import runtime
+
+    configured = runtime.configured()
+    modules = [ModuleCapability(key=k, name=n, status=s, phase=p, detail=d)
+               for k, n, s, p, d in _MODULES]
+    if not configured:
+        for m in modules:
+            if m.key == "agents":
+                m.status = "not_configured"
     return Capabilities(
-        modules=[ModuleCapability(key=k, name=n, status=s, phase=p, detail=d)
-                 for k, n, s, p, d in _MODULES],
+        modules=modules,
         ai=AICapability(
-            status="planned" if key_present else "not_configured",
-            mode="unavailable",
-            provider_key_configured=key_present,
+            status="live" if configured else "not_configured",
+            mode="live" if configured else "unavailable",
+            provider_key_configured=get_settings().openai_api_key is not None,
             detail=(
-                "The AI orchestration layer is implemented in Phase 5. Instructions are not "
-                "processed by a model in this deployment."
-                + ("" if key_present else " RAYHR_OPENAI_API_KEY is also not set.")
+                f"The AI assistant uses OpenAI ({runtime.model_name()}) through RayHR's own "
+                "permission-checked tools."
+                if configured else
+                "The AI assistant isn't set up: RAYHR_OPENAI_API_KEY is not configured on "
+                "the server. Nothing is simulated."
             ),
         ),
     )
