@@ -4,6 +4,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  AckStatus,
+  DocTemplate,
+  DocumentsSummary,
+  HRDocument,
+  TemplateInput,
   AssignResult,
   ComplianceReport,
   Course,
@@ -845,5 +850,102 @@ export function useAssignmentAction() {
       body?: Record<string, unknown>;
     }) => api.post<CourseAssignment>(`/learning/assignments/${id}/${action}`, body),
     onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+// ---- Documents ------------------------------------------------------------------------------
+
+function invalidateDocuments(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["documents"] });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export const useDocumentsSummary = (enabled = true) =>
+  useQuery({ queryKey: ["documents", "summary"], queryFn: () => api.get<DocumentsSummary>("/documents/summary"), enabled });
+
+export const useDocuments = (
+  params: { scope: "mine" | "company" | "employee" | "all"; employee_id?: string; category?: string; q?: string; expiring?: boolean; page?: number },
+  enabled = true,
+) =>
+  useQuery({
+    queryKey: ["documents", "list", params],
+    queryFn: () => api.get<Page<HRDocument>>("/documents", { ...params, page_size: 50 }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useAckStatus = (id: string | null) =>
+  useQuery({ queryKey: ["documents", "acks", id], queryFn: () => api.get<AckStatus>(`/documents/${id}/acknowledgements`), enabled: !!id });
+
+export const useDocTemplates = (includeArchived: boolean, enabled = true) =>
+  useQuery({
+    queryKey: ["documents", "templates", includeArchived],
+    queryFn: () => api.get<DocTemplate[]>("/documents/templates", { include_archived: includeArchived }),
+    enabled,
+  });
+
+export const usePlaceholders = (enabled = true) =>
+  useQuery({
+    queryKey: ["documents", "placeholders"],
+    queryFn: () => api.get<{ key: string; description: string }[]>("/documents/templates/placeholders"),
+    enabled,
+    staleTime: Infinity,
+  });
+
+export function useUploadDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (form: FormData) => api.upload<HRDocument>("/documents", form),
+    onSuccess: () => invalidateDocuments(qc),
+  });
+}
+
+export function useDeleteDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post<void>(`/documents/${id}/delete`, { reason }),
+    onSuccess: () => invalidateDocuments(qc),
+  });
+}
+
+export function useAcknowledge() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<HRDocument>(`/documents/${id}/acknowledge`),
+    onSuccess: () => invalidateDocuments(qc),
+  });
+}
+
+export function useSaveTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: TemplateInput & { id?: string }) =>
+      id ? api.put<DocTemplate>(`/documents/templates/${id}`, body) : api.post<DocTemplate>("/documents/templates", body),
+    onSuccess: () => invalidateDocuments(qc),
+  });
+}
+
+export function useTemplateActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      api.post<DocTemplate>(`/documents/templates/${id}/${active ? "restore" : "archive"}`),
+    onSuccess: () => invalidateDocuments(qc),
+  });
+}
+
+export function usePreviewTemplate() {
+  return useMutation({
+    mutationFn: ({ id, employee_id }: { id: string; employee_id: string }) =>
+      api.post<{ title: string; text: string }>(`/documents/templates/${id}/preview`, { employee_id }),
+  });
+}
+
+export function useGenerateDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; employee_id: string; title?: string | null; visibility: string; requires_acknowledgement: boolean }) =>
+      api.post<HRDocument>(`/documents/templates/${id}/generate`, body),
+    onSuccess: () => invalidateDocuments(qc),
   });
 }

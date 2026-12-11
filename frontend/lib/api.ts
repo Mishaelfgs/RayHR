@@ -27,6 +27,7 @@ function buildUrl(path: string, query?: Query): string {
 }
 
 async function request<T>(method: string, path: string, opts: { query?: Query; body?: unknown } = {}): Promise<T> {
+  const form = opts.body instanceof FormData;
   const res = await fetch(buildUrl(path, opts.query), {
     method,
     credentials: "same-origin",
@@ -34,9 +35,10 @@ async function request<T>(method: string, path: string, opts: { query?: Query; b
       Accept: "application/json",
       // CSRF defence: the backend rejects cookie-authenticated writes without this header.
       "X-Requested-With": "RayHR",
-      ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      // For FormData the browser sets the multipart boundary itself.
+      ...(opts.body !== undefined && !form ? { "Content-Type": "application/json" } : {}),
     },
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    body: opts.body === undefined ? undefined : form ? (opts.body as FormData) : JSON.stringify(opts.body),
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -55,4 +57,9 @@ export const api = {
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, { body }),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, { body }),
   delete: <T = void>(path: string) => request<T>("DELETE", path),
+  /** Multipart upload. */
+  upload: <T>(path: string, form: FormData) => request<T>("POST", path, { body: form }),
 };
+
+/** Same-origin URL for a file download; the session cookie authorises it. */
+export const downloadUrl = (path: string) => `/api/v1${path}`;
