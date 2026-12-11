@@ -151,3 +151,27 @@ class AssignmentStatus(enum.StrEnum):
     AWAITING_VERIFICATION = "awaiting_verification"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
+
+
+class DocumentCategory(enum.StrEnum):
+    CONTRACT = "contract"
+    LETTER = "letter"
+    POLICY = "policy"
+    IDENTITY = "identity"
+    QUALIFICATION = "qualification"
+    PAYROLL = "payroll"
+    MEDICAL = "medical"
+    PERFORMANCE = "performance"
+    OTHER = "other"
+
+
+class DocumentVisibility(enum.StrEnum):
+    COMPANY = "company"    # company-wide: everyone in the organisation
+    SHARED = "shared"      # the employee, their line manager and HR
+    PRIVATE = "private"    # the employee and HR
+    HR_ONLY = "hr_only"    # HR only
+
+
+class DocumentSource(enum.StrEnum):
+    UPLOAD = "upload"
+    GENERATED = "generated"  # rendered from a template by HR

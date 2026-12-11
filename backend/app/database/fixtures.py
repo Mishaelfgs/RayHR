@@ -13,7 +13,7 @@ Refuses to run when RAYHR_ENVIRONMENT=production.
 import os
 import random
 import sys
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -595,6 +595,107 @@ def seed_learning(db, org: Organisation) -> bool:
     return True
 
 
+def seed_documents(db, org: Organisation) -> bool:
+    """Documents fixtures: two letter templates, three company documents (two asking for
+    acknowledgement, partly acknowledged), and a handful of documents on employee records,
+    some with expiry dates. Every file says it is development fixture data. Idempotent."""
+    from app.models import Document, DocumentAcknowledgement
+    from app.models.enums import DocumentCategory as C
+    from app.models.enums import DocumentVisibility as V
+    from app.schemas.documents import TemplateInput
+    from app.services import documents
+    from app.services.pdf import render_text_pdf
+
+    if db.scalar(select(Document.id).where(Document.organisation_id == org.id).limit(1)):
+        return False
+    users = {u.email.split("@")[0]: u for u in
+             db.scalars(select(User).where(User.organisation_id == org.id))}
+    hr, emp = users.get("hr.manager"), users.get("employee")
+    if not (hr and emp and emp.employee_id):
+        return False
+    db.info["org_id"] = org.id
+    hr_actor = Actor(ActorType.USER, hr.id, hr.full_name, org.id)
+    emp_actor = Actor(ActorType.USER, emp.id, emp.full_name, org.id)
+    hr_perms = frozenset({"documents.manage", "documents.access"})
+    note = "\n\n[Development fixture: sample text, not a real document.]"
+
+    def pdf(title: str, body: str) -> bytes:
+        return render_text_pdf(title, body + note)
+
+    confirmation = documents.save_template(db, hr_actor, TemplateInput(
+        name="Employment confirmation letter", category=C.LETTER,
+        description="Confirms employment for banks, landlords and visa applications.",
+        body="{{today}}\n\nTo whom it may concern,\n\nThis letter confirms that "
+             "{{employee.full_name}} has been employed by {{organisation.name}} since "
+             "{{employee.hire_date}} as {{employee.job_title}} on a {{employee.employment_type}} "
+             "basis.\n\nPlease contact the HR team if you need anything further.\n\n"
+             "Yours faithfully,\n\nHR team\n{{organisation.name}}"))
+    documents.save_template(db, hr_actor, TemplateInput(
+        name="Probation confirmation", category=C.LETTER,
+        description="Sent when a new joiner passes probation.",
+        body="{{today}}\n\nDear {{employee.first_name}},\n\nWe are pleased to confirm that "
+             "you have completed your probationary period as {{employee.job_title}} in "
+             "{{employee.department}}. {{manager.full_name}} will continue as your line "
+             "manager.\n\nCongratulations,\n\nHR team"))
+
+    today = documents.today(db, org.id)
+    handbook = documents.upload(
+        db, hr_actor, hr_perms, filename="employee-handbook-2026.pdf", employee_id=None,
+        data=pdf("Employee handbook 2026", "Working hours, leave, expenses, conduct and how to "
+                 "raise a concern. Read it in full and acknowledge it in RayHR."),
+        title="Employee handbook 2026", category=C.POLICY, visibility=V.COMPANY,
+        requires_ack=True)
+    documents.upload(
+        db, hr_actor, hr_perms, filename="information-security-policy.pdf", employee_id=None,
+        data=pdf("Information security policy", "Passwords, devices, data handling and "
+                 "reporting incidents."),
+        title="Information security policy", category=C.POLICY, visibility=V.COMPANY,
+        requires_ack=True)
+    documents.upload(
+        db, hr_actor, hr_perms, filename="holidays.txt", employee_id=None,
+        data=f"Public holidays {today.year + 1}\n(Development fixture)\n".encode(),
+        title=f"Public holiday calendar {today.year + 1}", category=C.OTHER,
+        visibility=V.COMPANY)
+
+    # Acknowledgements from roughly two thirds of current staff for the handbook.
+    rng = random.Random(f"documents-{org.slug}")
+    staff = db.scalars(select(Employee).where(
+        Employee.organisation_id == org.id,
+        Employee.employment_status == EmploymentStatus.ACTIVE)).all()
+    for e in staff:
+        if e.id != emp.employee_id and rng.random() < 0.65:
+            db.add(DocumentAcknowledgement(
+                organisation_id=org.id, document_id=handbook.id, employee_id=e.id,
+                acknowledged_at=datetime.now(UTC) - timedelta(days=rng.randint(1, 40))))
+    db.commit()
+
+    # employee@'s record.
+    me = emp.employee_id
+    documents.upload(db, hr_actor, hr_perms, filename="employment-contract.pdf",
+                     employee_id=me, data=pdf("Employment contract", "Terms of employment."),
+                     title="Employment contract", category=C.CONTRACT, visibility=V.PRIVATE)
+    documents.upload(db, hr_actor, hr_perms, filename="right-to-work.pdf", employee_id=me,
+                     data=pdf("Right to work check", "Document checked and copied by HR."),
+                     title="Right to work check", category=C.IDENTITY, visibility=V.PRIVATE,
+                     expires_on=today + timedelta(days=45))
+    documents.generate(db, hr_actor, confirmation.id, employee_id=me, title=None,
+                       visibility=V.PRIVATE, requires_ack=False)
+    documents.upload(db, emp_actor, frozenset({"documents.access"}),
+                     filename="aws-certificate.pdf", employee_id=me,
+                     data=pdf("Cloud certification", "Certificate of achievement."),
+                     title="Cloud certification", category=C.QUALIFICATION,
+                     visibility=V.SHARED, expires_on=today + timedelta(days=700))
+    # Identity checks on a few other records, some expiring soon.
+    for e in rng.sample(list(staff), k=min(6, len(staff))):
+        if e.id == me:
+            continue
+        documents.upload(db, hr_actor, hr_perms, filename="right-to-work.pdf", employee_id=e.id,
+                         data=pdf("Right to work check", f"Checked for {e.full_name}."),
+                         title="Right to work check", category=C.IDENTITY, visibility=V.PRIVATE,
+                         expires_on=today + timedelta(days=rng.choice([20, 50, 200, 400])))
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
@@ -609,6 +710,7 @@ def main() -> None:
                 added = seed_performance(db, org) or added
                 added = seed_attendance(db, org) or added
                 added = seed_learning(db, org) or added
+                added = seed_documents(db, org) or added
             print("Added missing fixtures to the existing development data." if added
                   else "Fixtures already present; nothing to do.")
             return
@@ -634,6 +736,7 @@ def main() -> None:
             seed_performance(db, org)
             seed_attendance(db, org)
             seed_learning(db, org)
+            seed_documents(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"

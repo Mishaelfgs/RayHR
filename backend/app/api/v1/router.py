@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     attendance,
     auth,
+    documents,
     governance,
     learning,
     leave,
@@ -23,6 +24,7 @@ api_router.include_router(recruitment.router)
 api_router.include_router(performance.router)
 api_router.include_router(attendance.router)
 api_router.include_router(learning.router)
+api_router.include_router(documents.router)
 api_router.include_router(governance.approvals_router)
 api_router.include_router(governance.activity_router)
 api_router.include_router(governance.notifications_router)
