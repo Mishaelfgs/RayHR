@@ -62,7 +62,7 @@ export function ScreeningPanel({ appId }: { appId: string }) {
 }
 
 function reasonUnavailable(v: ScreeningOverview): string | null {
-  if (!v.configured) return "AI summaries need an OpenAI key on the server (RAYHR_OPENAI_API_KEY). Nothing is simulated without one.";
+  if (!v.configured) return "AI summaries need an AI provider key on the server (RAYHR_AI_API_KEY). Nothing is simulated without one.";
   if (!v.enabled) return "AI features are switched off for your organisation. An admin can switch them on under AI Agents → Settings.";
   if (!v.has_information) return "There's nothing about the candidate to summarise yet. Add a profile summary or a note first.";
   return null;

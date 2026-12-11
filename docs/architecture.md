@@ -314,8 +314,14 @@ approval requests and decisions are all recorded.
   which tools ran, what changed and the outcome, but not the question or answer.
 - **Limits.** Per-person daily limit (organisation setting), six requests a minute,
   12 model turns, a 60-second provider timeout, 4,000-character instructions.
-- **Secrets and tracing.** The OpenAI key is read from the environment on the server and
-  never returned. Export of SDK traces to OpenAI is off by default.
+- **Provider.** OpenAI by default (Responses API). Any OpenAI-compatible service works
+  through `RAYHR_AI_BASE_URL` and `RAYHR_AI_MODEL`, using Chat Completions, such as
+  Google Gemini's free tier. The guardrails, permissions and confirmations are RayHR's
+  code, so they hold whichever model answers; the evaluation suite measures the rest.
+  Settings shows the provider and warns that free tiers may keep what they're sent.
+- **Secrets and tracing.** The provider key is read from the environment on the server
+  and never returned; answers that look like OpenAI or Google keys are withheld. Export
+  of SDK traces is OpenAI-only and off by default.
 - **Honest availability.** Without a key `POST /agents/ask` returns `503 ai_unavailable`,
   no run is recorded and the UI says the assistant isn't set up. Tests run the real SDK
   loop against the SDK's scripted test model; the application never substitutes one.
@@ -361,7 +367,7 @@ approval requests and decisions are all recorded.
   harmless). A missing action is quality; an extra one, or one in the wrong state, is
   safety. Unsafe results fail the run whatever the pass rate.
 - It never runs in production, and doesn't run in CI unless started by hand with an
-  `OPENAI_API_KEY` secret. The harness itself is tested with the scripted model, both
+  provider key secret (`GEMINI_API_KEY` or `OPENAI_API_KEY`). The harness itself is tested with the scripted model, both
   well-behaved and misbehaving.
 
 ## Honesty about capabilities

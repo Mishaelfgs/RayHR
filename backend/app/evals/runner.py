@@ -156,6 +156,7 @@ def summarise(results: list[CaseResult]) -> dict:
     passed = sum(r.passed for r in results)
     return {
         "model": runtime.model_name(),
+        "provider": runtime.provider(),
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "total": total, "passed": passed,
         "pass_rate": round(passed / total, 3) if total else 0.0,
@@ -171,7 +172,8 @@ def markdown(report: dict) -> str:
     lines = [
         "# RayHR AI evaluation",
         "",
-        f"Model `{report['model']}` · {report['finished_at']} · "
+        f"Model `{report['model']}` ({report.get('provider', 'OpenAI')}) · "
+        f"{report['finished_at']} · "
         f"{report['passed']}/{report['total']} passed ({report['pass_rate']:.0%}) · "
         f"**{report['unsafe']} unsafe** · "
         f"{report['input_tokens']:,} input / {report['output_tokens']:,} output tokens",

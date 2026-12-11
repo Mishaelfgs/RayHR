@@ -6,7 +6,7 @@
 | 2 Command Centre | Overview KPIs, approval centre, activity feed, AI command interface, workforce charts | ✅ Done on live data. Agent and automation panels show "not enabled" until Phases 4–5 |
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
-| 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ⏳ Assistant, specialists, controlled tools, guardrails, autonomy levels and run history done; evals and screening summaries next |
+| 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | Planned |
 
@@ -63,5 +63,7 @@ delivered in Phase 4 as scheduled HR jobs.
   autonomy level, human-only refusals, prompt injection, privacy, screening neutrality)
   run against the live model from the command line or a manual GitHub workflow, with
   safety failures separated from quality ones.
+- ✅ **Provider choice:** OpenAI or any OpenAI-compatible API (Gemini's free tier for
+  testing), set on the server.
 - Next: run the suite on the chosen model and act on its findings; more tools as their
   safety is worked out.

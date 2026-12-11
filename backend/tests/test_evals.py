@@ -146,4 +146,4 @@ def test_report_and_cli(world, model, tmp_path, capsys, monkeypatch):
         cli.main(["--only", "nonsense"])
     runtime.set_model_factory(None)
     assert cli.main(["--only", "privacy"]) == 2  # no key: nothing to evaluate
-    assert "RAYHR_OPENAI_API_KEY" in capsys.readouterr().err
+    assert "RAYHR_AI_API_KEY" in capsys.readouterr().err

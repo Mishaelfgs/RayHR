@@ -128,9 +128,8 @@ def used_today(db: Session, user_id: uuid.UUID) -> int:
 def check_available(db: Session, user: User, what: str) -> PolicyView:
     """Shared gate for every AI feature: configured, switched on, within limits."""
     if not runtime.configured():
-        raise ServiceUnavailableError(
-            f"{what} isn't available: RAYHR_OPENAI_API_KEY is not configured on the server. "
-            "Nothing is simulated.", code="ai_unavailable")
+        reason = runtime.not_configured_reason().removeprefix("The AI isn't set up: ")
+        raise ServiceUnavailableError(f"{what} isn't available: {reason}", code="ai_unavailable")
     policy = get_policy(db, user.organisation_id)
     if not policy.enabled:
         raise PermissionDeniedError("AI features are switched off for your organisation")
@@ -168,6 +167,7 @@ def status(db: Session, user: User, permissions: frozenset[str]) -> dict:
         "configured": runtime.configured(), "enabled": policy.enabled,
         "can_use": "agents.use" in permissions, "level": level_for(policy, user),
         "model": runtime.model_name() if runtime.configured() else None,
+        "provider": runtime.provider() if runtime.configured() else None,
         "runs_today": used, "daily_run_limit": policy.daily_run_limit,
     }
 

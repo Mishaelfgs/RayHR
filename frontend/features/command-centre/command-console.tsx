@@ -58,7 +58,7 @@ export function CommandConsole({ canUse }: { canUse: boolean }) {
             <TooltipTrigger asChild>{badge}</TooltipTrigger>
             <TooltipContent className="max-w-sm">
               {!status?.configured
-                ? "The server has no OpenAI API key (RAYHR_OPENAI_API_KEY), so nothing is answered and nothing is simulated."
+                ? "The server has no AI provider key (RAYHR_AI_API_KEY), so nothing is answered and nothing is simulated."
                 : !status.enabled ? "An administrator has switched the assistant off." : LEVEL_HINT[status.level]}
             </TooltipContent>
           </Tooltip>

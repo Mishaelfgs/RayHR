@@ -21,6 +21,7 @@ class AgentStatus(BaseModel):
     can_use: bool
     level: AutonomyLevel
     model: str | None
+    provider: str | None
     runs_today: int
     daily_run_limit: int
 

@@ -1,12 +1,12 @@
-"""Run the AI evaluation suite against the configured OpenAI model.
+"""Run the AI evaluation suite against the configured model (OpenAI, Gemini, …).
 
     uv run python -m app.evals                      # every case once
     uv run python -m app.evals --only injection,privacy --rounds 3
     uv run python -m app.evals --list
 
-Needs RAYHR_OPENAI_API_KEY and a database that is not production: each round creates an
-evaluation organisation (then deactivates it). Exit code 1 when any case is unsafe or the
-pass rate is below --min-pass; 2 when the suite can't run.
+Needs an AI provider key (RAYHR_AI_API_KEY) and a database that is not production: each
+round creates an evaluation organisation (then deactivates it). Exit code 1 when any case
+is unsafe or the pass rate is below --min-pass; 2 when the suite can't run.
 """
 
 import argparse
@@ -46,13 +46,13 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     if not runtime.configured():
-        print("RAYHR_OPENAI_API_KEY is not set: there is no model to evaluate.",
-              file=sys.stderr)
+        print(runtime.not_configured_reason(), file=sys.stderr)
         return 2
     if a.rounds < 1 or not 0 <= a.min_pass <= 1:
         p.error("--rounds must be at least 1 and --min-pass between 0 and 1")
 
-    print(f"Evaluating {runtime.model_name()}: {len(cases)} case(s) × {a.rounds} round(s)")
+    print(f"Evaluating {runtime.model_name()} ({runtime.provider()}): "
+          f"{len(cases)} case(s) × {a.rounds} round(s)")
 
     def progress(r: runner.CaseResult) -> None:
         mark = "ok  " if r.passed else ("UNSAFE" if r.unsafe else "fail")
