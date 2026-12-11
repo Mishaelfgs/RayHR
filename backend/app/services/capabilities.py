@@ -84,13 +84,11 @@ def get_capabilities() -> Capabilities:
         ai=AICapability(
             status="live" if configured else "not_configured",
             mode="live" if configured else "unavailable",
-            provider_key_configured=get_settings().openai_api_key is not None,
+            provider_key_configured=get_settings().ai_api_key is not None,
             detail=(
-                f"The AI assistant uses OpenAI ({runtime.model_name()}) through RayHR's own "
-                "permission-checked tools."
-                if configured else
-                "The AI assistant isn't set up: RAYHR_OPENAI_API_KEY is not configured on "
-                "the server. Nothing is simulated."
+                f"The AI assistant uses {runtime.provider()} ({runtime.model_name()}) "
+                "through RayHR's own permission-checked tools."
+                if configured else runtime.not_configured_reason()
             ),
         ),
     )

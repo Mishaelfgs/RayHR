@@ -83,7 +83,7 @@ function AgentActivity() {
         <div>
           <CardTitle>AI assistant</CardTitle>
           <CardDescription>
-            {!status ? "Loading…" : !status.configured ? "Not set up: the server has no OpenAI API key." : !status.enabled
+            {!status ? "Loading…" : !status.configured ? "Not set up: the server has no AI provider key." : !status.enabled
               ? "Switched off for your organisation." : `Working at the ${LEVEL_LABEL[status.level]} level for you.`}
           </CardDescription>
         </div>

@@ -84,7 +84,8 @@ function Availability({ status, manage }: { status: AgentStatus; manage: boolean
         <div className="space-y-1 text-sm">
           <p className="font-medium">The assistant isn&apos;t set up on this server.</p>
           <p className="text-muted-foreground">
-            It needs an OpenAI API key in <code className="bg-muted rounded px-1">RAYHR_OPENAI_API_KEY</code> on the backend.
+            It needs an AI provider key in <code className="bg-muted rounded px-1">RAYHR_AI_API_KEY</code> on the backend (OpenAI by
+            default, or another OpenAI-compatible service such as Google Gemini).
             The key stays on the server. Until then nothing is answered and nothing is simulated.
             {manage && " You can still choose the settings below."}
           </p>

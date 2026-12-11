@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Save } from "lucide-react";
+import { Check, Cpu, Save, ShieldAlert } from "lucide-react";
 
 import { ErrorState } from "@/components/common/states";
 import { FormError, FormField } from "@/components/forms/form-field";
@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { useAgentCatalogue, useAgentPolicy, useUpdateAgentPolicy } from "@/services/queries";
+import { useAgentCatalogue, useAgentPolicy, useAgentStatus, useUpdateAgentPolicy } from "@/services/queries";
 import type { AgentCatalogue, AgentPolicy, AutonomyLevel } from "@/types/api";
 
 export function AgentSettings() {
@@ -53,6 +53,7 @@ function SettingsForm({ policy, catalogue }: { policy: AgentPolicy; catalogue: A
           <input type="checkbox" className="accent-primary size-4" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           Let people use the AI assistant
         </label>
+        <ProviderNote />
       </Card>
 
       <Card>
@@ -150,5 +151,29 @@ function SettingsForm({ policy, catalogue }: { policy: AgentPolicy; catalogue: A
         )}
       </div>
     </form>
+  );
+}
+
+/** Which AI service answers, set on the server. Free tiers often keep what they're sent. */
+function ProviderNote() {
+  const status = useAgentStatus().data;
+  if (!status?.configured || !status.provider) return null;
+  return (
+    <div className="space-y-2 px-6 text-sm">
+      <p className="text-muted-foreground flex items-center gap-2">
+        <Cpu className="size-4 shrink-0" /> Runs on {status.provider}
+        {status.model && <> · <code className="bg-muted rounded px-1 text-xs">{status.model}</code></>}
+        <span className="text-xs">(set on the server)</span>
+      </p>
+      {status.provider !== "OpenAI" && (
+        <p className="border-warning/40 bg-warning/10 flex gap-2 rounded-md border px-3 py-2">
+          <ShieldAlert className="text-warning mt-0.5 size-4 shrink-0" />
+          <span>
+            Check this provider&apos;s data terms before using real employee or candidate records. Free tiers often allow the
+            provider to keep and use what they&apos;re sent; use test data until you&apos;re on terms that don&apos;t.
+          </span>
+        </p>
+      )}
+    </div>
   );
 }

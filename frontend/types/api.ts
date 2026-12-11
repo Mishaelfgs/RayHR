@@ -986,6 +986,7 @@ export interface AgentStatus {
   can_use: boolean;
   level: AutonomyLevel;
   model: string | null;
+  provider: string | null;
   runs_today: number;
   daily_run_limit: number;
 }

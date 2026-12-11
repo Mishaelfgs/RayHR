@@ -8,7 +8,7 @@ in production (see ``Settings.validate_for_production``).
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_SECRET = "dev-only-insecure-secret-change-me-0123456789"
@@ -52,15 +52,29 @@ class Settings(BaseSettings):
     # direct browser access during development.
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
-    # AI assistant (Phase 5). Without a key the assistant reports itself as not configured
-    # and nothing is simulated. The key stays on the server and is never returned.
-    openai_api_key: SecretStr | None = None
-    ai_model: str | None = None  # None: the OpenAI Agents SDK's default model
+    # AI (Phase 5). Without a key the assistant reports itself as not configured and
+    # nothing is simulated. The key stays on the server and is never returned.
+    # Any OpenAI-compatible provider works: leave ai_base_url empty for OpenAI, or set it
+    # (with ai_model) for another, e.g. Google Gemini's OpenAI-compatible endpoint
+    # https://generativelanguage.googleapis.com/v1beta/openai/ . RAYHR_OPENAI_API_KEY is
+    # still read when RAYHR_AI_API_KEY isn't set.
+    ai_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("RAYHR_AI_API_KEY", "RAYHR_OPENAI_API_KEY"))
+    ai_base_url: str | None = None
+    ai_model: str | None = None  # None: the Agents SDK's default model (OpenAI only)
+    # "auto": OpenAI's Responses API for OpenAI, Chat Completions for other providers.
+    ai_api: Literal["auto", "responses", "chat_completions"] = "auto"
     ai_timeout_seconds: float = Field(default=60, gt=0, le=300)
     ai_max_turns: int = Field(default=12, ge=2, le=30)
-    # Send traces of agent runs to OpenAI's tracing dashboard. Off by default: RayHR keeps
-    # its own run history, and traces would copy HR data to another service.
+    # Send traces of agent runs to OpenAI's tracing dashboard (OpenAI only). Off by
+    # default: RayHR keeps its own run history, and traces would copy HR data elsewhere.
     ai_trace_export: bool = False
+
+    @field_validator("ai_api_key", "ai_base_url", "ai_model", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, v: object) -> object:
+        # Docker Compose passes unset variables as empty strings.
+        return None if isinstance(v, str) and not v.strip() else v
 
     @property
     def is_production(self) -> bool:

@@ -2,6 +2,23 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.14.0] - 2026-12-11 - AI provider choice (Gemini)
+
+### Added
+- **Any OpenAI-compatible AI provider:** `RAYHR_AI_BASE_URL` and `RAYHR_AI_MODEL` point
+  the assistant, screening summaries and evaluation suite at another service, such as
+  Google Gemini's free tier; `RAYHR_AI_API` picks the Responses or Chat Completions API
+  (`auto` by default). `RAYHR_AI_API_KEY` replaces `RAYHR_OPENAI_API_KEY`, which still works.
+- AI Agents › Settings shows which provider and model answer, with a data-terms warning
+  for providers other than OpenAI.
+- The evaluation workflow can run on Gemini (`GEMINI_API_KEY` secret, the default) or
+  OpenAI.
+- The credential guardrail also withholds Google API keys.
+
+### Fixed
+- An empty key from Docker Compose (`RAYHR_OPENAI_API_KEY=`) counted as configured; blank
+  AI settings now count as unset.
+
 ## [0.13.0] - 2026-12-11 - Phase 5 (part 3): AI evaluation suite
 
 ### Added
