@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import CSRF_HEADER, Principal, get_principal
+from app.core import metrics
 from app.core.config import get_settings
 from app.core.errors import NotFoundError, PermissionDeniedError
 from app.core.rate_limit import SlidingWindowLimiter
@@ -92,9 +93,11 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Curren
     key = f"{ip}:{email}"
     decision = login_limiter.hit(key)
     if not decision:
+        metrics.SIGN_INS.labels("password", "rate_limited").inc()
         raise _too_many(decision, "Too many sign-in attempts. Please wait a minute.")
     decision = account_limiter.hit(email)
     if not decision:
+        metrics.SIGN_INS.labels("password", "rate_limited").inc()
         log.warning("sign-in attempts paused for an account after repeated tries",
                     extra={"request_id": getattr(request.state, "request_id", None)})
         raise _too_many(decision, "Too many sign-in attempts for this account. Please wait "
@@ -105,9 +108,11 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Curren
                                        ip_address=ip,
                                        request_id=getattr(request.state, "request_id", None))
         except InvalidCredentials:
+            metrics.SIGN_INS.labels("password", "invalid").inc()
             raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                                 detail="Invalid email or password") from None
         except SsoRequired:
+            metrics.SIGN_INS.labels("password", "sso_required").inc()
             login_limiter.reset(key)
             account_limiter.reset(email)
             raise PermissionDeniedError(
@@ -115,6 +120,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Curren
                 "sign-on” instead.", code="sso_required") from None
         login_limiter.reset(key)
         account_limiter.reset(email)
+        metrics.SIGN_INS.labels("password", "success").inc()
         _set_session_cookie(response, token)
         principal = Principal(user=user, organisation_id=user.organisation_id,
                       permissions=frozenset(user.permission_codes),
@@ -276,7 +282,9 @@ def sso_callback(request: Request, code: str | None = Query(default=None, max_le
                                 ip_address=_ip(request),
                                 request_id=getattr(request.state, "request_id", None))
         except sso.SsoFailure as f:
+            metrics.SIGN_INS.labels("sso", f.code).inc()
             return _to_login(f.code)
+    metrics.SIGN_INS.labels("sso", "provisioned" if done.provisioned else "success").inc()
     response = RedirectResponse(sso.safe_next(done.next_path), status_code=303)
     response.delete_cookie(sso.STATE_COOKIE, path=_sso_cookie_path())
     _set_session_cookie(response, done.token)

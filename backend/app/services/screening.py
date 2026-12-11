@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.agents import runtime
 from app.agents import screening as sc
+from app.core import metrics
 from app.core.errors import BusinessRuleError, PermissionDeniedError
 from app.models import (
     Application,
@@ -137,4 +138,7 @@ def generate(db: Session, user: User, actor: Actor, permissions: frozenset[str],
                           "guardrail": guardrail, "model": row.model})
     db.commit()
     db.refresh(row)
+    metrics.AI_RUNS.labels("screening", status.value).inc()
+    metrics.AI_TOKENS.labels("input").inc(tokens[0])
+    metrics.AI_TOKENS.labels("output").inc(tokens[1])
     return row

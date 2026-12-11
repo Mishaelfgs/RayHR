@@ -1,0 +1,103 @@
+# Alert rules for RayHR. Thresholds are starting points; tune them to your traffic.
+groups:
+  - name: rayhr-availability
+    rules:
+      - alert: RayHRApiDown
+        expr: up{job="rayhr-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "RayHR API instance {{ $labels.instance }} isn't answering metrics scrapes"
+
+      - alert: RayHRWorkerDown
+        expr: rayhr_workers_alive == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "No automation worker has finished a pass for 5 minutes"
+          description: >-
+            Workflows, scheduled HR jobs (terminations, carry-over, accrual) and emails only
+            move while `python -m app.automation.worker` runs.
+
+      - alert: RayHRMetricsDatabaseUnreadable
+        expr: rayhr_metrics_database_up == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "The API can't read workload metrics from the database"
+
+      - alert: RayHRHighErrorRate
+        expr: >-
+          sum(rate(rayhr_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(rayhr_http_requests_total[5m])), 1e-9) > 0.02
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 2% of API requests fail with a server error"
+
+      - alert: RayHRSlowRequests
+        # AI requests wait on the model provider, so they're left out.
+        expr: >-
+          histogram_quantile(0.95, sum by (le) (rate(
+            rayhr_http_request_duration_seconds_bucket{route!~".*(/agents/|/screening).*"}[5m])))
+            > 1.5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "95th percentile API latency is above 1.5 s"
+
+      - alert: RayHRDatabasePoolBusy
+        # SQLAlchemy's default pool: 5 connections plus 10 overflow per process.
+        expr: max(rayhr_db_pool_connections_in_use) >= 13
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "An API process is close to its database connection limit"
+
+  - name: rayhr-background-work
+    rules:
+      - alert: RayHRWorkflowsStalled
+        expr: rayhr_workflow_runs_overdue > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} workflow runs are more than 5 minutes past due"
+
+      - alert: RayHREmailBacklog
+        expr: rayhr_email_oldest_queued_seconds > 900
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "An email has been queued for more than 15 minutes"
+
+      - alert: RayHREmailFailures
+        expr: rayhr_emails_failed_last_day > 10
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} emails failed in the last 24 hours; check the SMTP settings"
+
+      - alert: RayHRScheduledJobFailed
+        expr: rayhr_job_runs_failed_last_day > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "A scheduled HR job failed in the last 24 hours"
+          description: "See Automation Studio › Scheduled jobs; failed runs are retried."
+
+  - name: rayhr-security
+    rules:
+      - alert: RayHRSignInFailuresHigh
+        # Sustained failures across accounts suggest credential stuffing.
+        expr: sum(rate(rayhr_sign_ins_total{outcome=~"invalid|rate_limited"}[5m])) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 60 failed or throttled sign-ins a minute for 10 minutes"
+
+      - alert: RayHRSsoRefusals
+        expr: >-
+          sum(increase(rayhr_sign_ins_total{method="sso",outcome!~"success|provisioned"}[30m]))
+            > 20
+        labels: {severity: info}
+        annotations:
+          summary: "Many single sign-on attempts were refused in the last 30 minutes"
+          description: "Settings › Single sign-on shows the last refusal's reason."

@@ -11,6 +11,7 @@ from app.models.agents import (
 from app.models.attendance import AttendanceCorrection, AttendanceRecord
 from app.models.automation import (
     ScheduledJobRun,
+    WorkerHeartbeat,
     Workflow,
     WorkflowEvent,
     WorkflowRun,
@@ -63,6 +64,7 @@ __all__ = [
     "SsoConfig",
     "ScheduledJobRun",
     "EmailMessage",
+    "WorkerHeartbeat",
     "Workflow",
     "WorkflowEvent",
     "WorkflowRun",

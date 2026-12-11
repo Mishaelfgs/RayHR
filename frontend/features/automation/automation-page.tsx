@@ -62,7 +62,10 @@ export function AutomationPage() {
           <AlertTriangle className="text-warning mt-0.5 size-5 shrink-0" />
           <div className="space-y-1 text-sm">
             <p className="font-medium">{s.stalled} run{s.stalled === 1 ? " is" : "s are"} due but no worker has picked {s.stalled === 1 ? "it" : "them"} up.</p>
-            <p className="text-muted-foreground">Runs only move while the automation worker is running. Start it on the server with <code className="bg-muted rounded px-1">python -m app.automation.worker</code>.</p>
+            <p className="text-muted-foreground">
+              {s.worker_last_seen_at ? `The worker was last seen ${timeAgo(s.worker_last_seen_at)}. ` : "No worker has run yet. "}
+              Runs only move while the automation worker is running. Start it on the server with <code className="bg-muted rounded px-1">python -m app.automation.worker</code>.
+            </p>
           </div>
         </Card>
       )}

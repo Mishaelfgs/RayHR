@@ -2,6 +2,48 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.18.0] - 2026-12-11 - Phase 7 (part 4): observability
+
+### Added
+- **Prometheus metrics** at `/metrics` on the API's port (not under `/api`, so the web
+  app never exposes it). Off in production unless `RAYHR_METRICS_TOKEN` is set; scrapers
+  then send it as a bearer token.
+  - Requests by method, route template and status, with latency histograms and requests
+    in progress. Labels use templates such as `/api/v1/employees/{employee_id}`, never raw
+    paths, so no IDs end up in the monitoring system.
+  - Sign-ins by method and outcome (success, invalid, throttled, SSO refusals by reason),
+    rate-limit refusals by limiter, AI runs by kind and outcome, and tokens used.
+  - Work waiting in the database, read at scrape time: unfinished workflow runs and those
+    more than 5 minutes past due, emails waiting and the oldest one's age, failed emails
+    and scheduled jobs in the last day, pending approvals, live automation workers,
+    database connections in use, and process CPU and memory.
+  - Totals across organisations only: no organisation or person is ever a label.
+- **Worker heartbeats:** each automation worker records every pass, so a stopped or stuck
+  worker shows up (`rayhr_workers_alive`). Automation Studio's "runs are waiting" warning
+  now says when the worker was last seen.
+- **Health probes:** `GET /api/v1/health/live` (the process answers) and
+  `GET /api/v1/health/ready` (the database answers and its schema matches the code; 503
+  while migrations are pending). Docker Compose uses the readiness probe, and the worker
+  waits for it.
+- **OpenTelemetry tracing**, off unless `RAYHR_OTEL_ENDPOINT` names an OTLP/HTTP
+  collector: API requests, database queries, calls to the identity and AI providers, and
+  each worker pass and phase. `RAYHR_OTEL_SAMPLE_RATIO` samples a share of traces.
+- **Logs:** every JSON log line now keeps its extra fields (the worker's counts, the
+  matched route) and carries `trace_id` and `span_id` when tracing is on. Unhandled
+  errors are logged with their request id. Health probes log at debug level.
+- **Monitoring kit:** `infrastructure/observability/` holds a Prometheus configuration and
+  12 alert rules: API or worker down, error rate, latency, database pool, stalled
+  workflows, email backlog and failures, failed scheduled jobs, sign-in failure spikes and
+  SSO refusals. `docker compose --profile observability up` adds Prometheus and Jaeger.
+
+### Security
+- Traces hold no request or response bodies and no SQL parameter values; query strings
+  are removed from URLs, because they can carry search terms and single sign-on codes.
+
+### Fixed
+- Running migrations in the same process (as the test suite does) no longer switches off
+  the application's loggers.
+
 ## [0.17.0] - 2026-12-11 - Phase 7 (part 3): single sign-on
 
 ### Added

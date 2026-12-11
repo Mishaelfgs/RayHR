@@ -917,6 +917,8 @@ export interface AutomationSummary {
   queued: number;
   next_scheduled_at: string | null;
   stalled: number;
+  /** When any automation worker last finished a pass; null if none has run. */
+  worker_last_seen_at: string | null;
   jobs_failed: number;
   email_mode: EmailMode;
   emails_sent_7d: number;

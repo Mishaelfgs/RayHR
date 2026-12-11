@@ -439,8 +439,42 @@ approval requests and decisions are all recorded.
 configured. The frontend uses it to label unbuilt modules.
 
 ## Observability
-JSON structured logs with request id, method, path, status, duration, organisation and
-user. An `X-Request-ID` header is echoed on every response and stored on audit events.
+- **Logs:** one JSON object per line on stdout: time, level, logger, message and any
+  `extra` fields (request id, method, path, route template, status, duration,
+  organisation and user ids, worker counts). `X-Request-ID` is accepted or generated,
+  echoed on every response and stored on audit events. With tracing on, each line also
+  carries `trace_id` and `span_id`, stamped when the line is written. Logs hold ids, not
+  names or content.
+- **Metrics** (`core/metrics.py`): Prometheus text at `/metrics` on the API port, outside
+  `/api`, so the Next.js proxy never forwards it. In production it answers 404 unless
+  `RAYHR_METRICS_TOKEN` is set, and then only to that bearer token (compared in constant
+  time).
+  - Request counters and latency histograms are labelled by route template (`unmatched`
+    for 404s), so cardinality is bounded and no ids appear.
+  - Domain counters: sign-ins by method and outcome, rate-limit refusals, AI runs and
+    tokens.
+  - Workload gauges are read from the database at scrape time (cached 10 s, 3 s statement
+    timeout). A failure there becomes `rayhr_metrics_database_up 0` instead of a failed
+    scrape. They count across organisations, with no organisation label, so the
+    monitoring system holds no tenant data.
+  - Each process keeps its own counters; run one API process per container.
+- **Worker heartbeats:** `worker_heartbeats` gets one row per worker process, updated
+  after each pass (passes, failures, the last pass's counts) and marked on shutdown; rows
+  older than 7 days are pruned. It holds no organisation data, so it isn't under RLS.
+  Heartbeat writes never stop the worker.
+- **Health:** `/health/live` checks nothing but the process (for restarts). `/health/ready`
+  needs the database and a schema at this code's migration head. A schema *ahead* of the
+  code (a newer release migrated during a rolling deploy) still counts as ready, because
+  migrations keep the previous release working. Redis isn't required: rate limits fall
+  back to in-process counting.
+- **Tracing** (`core/tracing.py`): OpenTelemetry over OTLP/HTTP when
+  `RAYHR_OTEL_ENDPOINT` is set, with parent-based ratio sampling.
+  - FastAPI, SQLAlchemy and httpx are instrumented, plus spans for each worker pass and
+    phase.
+  - Spans carry no bodies or SQL parameter values, and query strings are stripped from URL
+    attributes (search terms, SSO codes). Probes and `/metrics` aren't traced.
+- **Alerting:** `infrastructure/observability/alerts.yml` (checked with `promtool`)
+  covers availability, errors and latency, background work, and sign-in abuse.
 
 ## Planned evolution
 - **Phase 4:** workflow models (`Workflow`, `WorkflowExecution`, steps) with idempotency

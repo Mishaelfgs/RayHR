@@ -8,7 +8,7 @@
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
-| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | In progress: user and role administration, Redis rate limiting, security headers and OIDC single sign-on done |
+| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | In progress: user and role administration, Redis rate limiting, security headers, OIDC single sign-on and observability done |
 
 ## Phase 3 progress
 - ✅ **People Management:** create and edit with change history, emergency contacts,
@@ -81,4 +81,6 @@ delivered in Phase 4 as scheduled HR jobs.
   allowed domain, accounts bound to the provider's subject, optional automatic accounts
   with a non-administrative role, and an optional requirement with administrators' break
   glass.
-- Next: observability (metrics and tracing), backups, and deployment.
+- ✅ **Observability:** Prometheus metrics with alert rules, worker heartbeats, liveness
+  and readiness probes, optional OpenTelemetry tracing, and trace ids in the logs.
+- Next: backups and deployment.

@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.approvals.service import cancel_approval, create_approval, register_decision_handler
 from app.automation import jobs
 from app.automation.catalogue import fmt_date
+from app.core.tracing import tracer
 from app.database.session import SessionLocal, system_session
 from app.models import (
     Approval,
@@ -506,11 +507,15 @@ def tick(now: datetime | None = None) -> dict[str, int]:
     """One pass of the worker: events → runs, schedules → runs, execute due runs, the
     scheduled HR jobs (checked once a minute), then send due emails."""
     now = now or now_utc()
-    result = {"events": dispatch_events(now), "scheduled": schedule_due(now),
-              "executed": execute_due(now)}
-    result["jobs"] = jobs.run_due(now)
-    # A fresh clock, so emails queued by the runs and jobs above go out in this same tick.
-    result["emails"] = email_service.deliver_due(max(now, now_utc()))
+    phases = (("events", lambda: dispatch_events(now)), ("scheduled", lambda: schedule_due(now)),
+              ("executed", lambda: execute_due(now)), ("jobs", lambda: jobs.run_due(now)),
+              # A fresh clock, so emails queued by the runs and jobs above go out in this
+              # same tick.
+              ("emails", lambda: email_service.deliver_due(max(now, now_utc()))))
+    result = {}
+    for name, phase in phases:
+        with tracer.start_as_current_span(f"worker.{name}"):
+            result[name] = phase()
     return result
 
 

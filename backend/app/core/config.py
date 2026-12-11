@@ -49,6 +49,17 @@ class Settings(BaseSettings):
     # Automation worker: seconds between passes when there was nothing to do.
     worker_poll_seconds: float = 5.0
 
+    # Observability. Prometheus metrics are served at /metrics on the API's own port (not
+    # under /api, so the web app never exposes them). With a token, scrapers must send
+    # "Authorization: Bearer <token>"; in production /metrics is off without one.
+    metrics_enabled: bool = True
+    metrics_token: SecretStr | None = None
+    # OpenTelemetry tracing: the base URL of an OTLP/HTTP collector, such as
+    # http://otel-collector:4318. Empty means no tracing. Standard OTEL_EXPORTER_OTLP_*
+    # variables (headers, certificates) still apply.
+    otel_endpoint: str | None = None
+    otel_sample_ratio: float = Field(default=1.0, ge=0, le=1)
+
     # Email. Unconfigured (no SMTP host or sender) means emails are recorded as not sent.
     # "log" writes emails to the worker log instead of sending them: development only.
     email_backend: Literal["smtp", "log"] = "smtp"
@@ -85,7 +96,7 @@ class Settings(BaseSettings):
     ai_trace_export: bool = False
 
     @field_validator("ai_api_key", "ai_base_url", "ai_model", "redis_url", "secrets_key",
-                     mode="before")
+                     "metrics_token", "otel_endpoint", mode="before")
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:
         # Docker Compose passes unset variables as empty strings.
@@ -122,6 +133,8 @@ class Settings(BaseSettings):
             raise RuntimeError("RAYHR_CORS_ORIGINS can't be * when cookies are sent")
         if not self.app_url.startswith("https://"):
             raise RuntimeError("RAYHR_APP_URL must be an https:// address in production")
+        if self.metrics_token and len(self.metrics_token.get_secret_value()) < 24:
+            raise RuntimeError("RAYHR_METRICS_TOKEN must be at least 24 characters")
         if self.smtp_host and self.smtp_security == "none" and \
                 self.smtp_host not in ("localhost", "127.0.0.1"):
             raise RuntimeError("RAYHR_SMTP_SECURITY=none is only allowed for a local relay")
