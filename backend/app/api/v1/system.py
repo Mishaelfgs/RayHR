@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select, text
 
 from app.api.deps import Principal, get_principal, require
 from app.core import rate_limit
+from app.database.migrations import schema_state
 from app.database.session import SessionLocal
 from app.models import Department, Organisation
 from app.schemas.auth import OrganisationSummary
@@ -13,18 +15,40 @@ from app.services.capabilities import Capabilities, get_capabilities
 router = APIRouter(tags=["system"])
 
 
-@router.get("/health")
-def health() -> dict:
-    db_ok = True
+def _database_ok() -> bool:
     try:
         with SessionLocal() as db:
             db.execute(text("SELECT 1"))
+        return True
     except Exception:  # noqa: BLE001
-        db_ok = False
+        return False
+
+
+@router.get("/health")
+def health() -> dict:
+    db_ok = _database_ok()
     limits = rate_limit.health()
     ok = db_ok and limits["ok"]
     return {"status": "ok" if ok else "degraded", "database": "ok" if db_ok else "unreachable",
             "rate_limits": limits["store"] if limits["ok"] else f"{limits['store']} unreachable"}
+
+
+@router.get("/health/live")
+def live() -> dict:
+    """The process is up and answering. For restart decisions: checks nothing else."""
+    return {"status": "ok"}
+
+
+@router.get("/health/ready")
+def ready() -> JSONResponse:
+    """Whether this instance should receive traffic: the database answers and its schema
+    matches this code. Redis being down doesn't count: rate limits carry on in-process."""
+    db_ok = _database_ok()
+    schema = schema_state() if db_ok else "unknown"
+    ok = db_ok and schema in ("current", "ahead", "unchecked")
+    return JSONResponse(status_code=200 if ok else 503, content={
+        "status": "ready" if ok else "not_ready",
+        "database": "ok" if db_ok else "unreachable", "schema": schema})
 
 
 @router.get("/system/capabilities", response_model=Capabilities)

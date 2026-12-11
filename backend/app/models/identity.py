@@ -14,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, OrganisationScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
@@ -75,6 +75,9 @@ class User(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
     email_notifications: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true"))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The identity provider's stable subject ("sub"), bound at the first SSO sign-in so
+    # a reassigned email address at the provider can't take over this account.
+    sso_subject: Mapped[str | None] = mapped_column(String(255))
     employee_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id", ondelete="SET NULL"), unique=True
     )
@@ -108,3 +111,26 @@ class AccountToken(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()"))
+
+
+class SsoConfig(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
+    """One OpenID Connect identity provider per organisation."""
+
+    __tablename__ = "sso_configs"
+    __table_args__ = (UniqueConstraint("organisation_id", name="uq_sso_configs_org"),)
+
+    issuer: Mapped[str] = mapped_column(String(500), nullable=False)
+    client_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Encrypted with RAYHR_SECRETS_KEY; never returned by the API.
+    client_secret_encrypted: Mapped[str | None] = mapped_column(Text)
+    allowed_domains: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Password sign-in refused for everyone except accounts that can manage users.
+    required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # When set, a person the provider vouches for who has no account gets one, with
+    # this role. When empty, only people already invited can sign in.
+    provision_role_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("roles.id", ondelete="SET NULL"))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

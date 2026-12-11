@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.agents import registry, runtime
 from app.agents.actions import ACTIONS
 from app.agents.context import AgentContext
+from app.core import metrics
 from app.core.errors import (
     BusinessRuleError,
     NotFoundError,
@@ -241,6 +242,9 @@ def _finish(db: Session, run: AgentRun, ctx: AgentContext, status: AgentRunStatu
     run.finished_at = datetime.now(UTC)
     db.commit()
     db.refresh(run)
+    metrics.AI_RUNS.labels("assistant", status.value).inc()
+    metrics.AI_TOKENS.labels("input").inc(input_tokens)
+    metrics.AI_TOKENS.labels("output").inc(output_tokens)
     return run
 
 

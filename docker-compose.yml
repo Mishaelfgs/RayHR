@@ -43,6 +43,7 @@ services:
       RAYHR_ENVIRONMENT: ${RAYHR_ENVIRONMENT:-development}
       RAYHR_DATABASE_URL: postgresql+psycopg://${RAYHR_DB_USER:-rayhr}:${RAYHR_DB_PASSWORD}@db:5432/${RAYHR_DB_NAME:-rayhr}
       RAYHR_JWT_SECRET: ${RAYHR_JWT_SECRET:?set in .env}
+      RAYHR_SECRETS_KEY: ${RAYHR_SECRETS_KEY:-}
       RAYHR_AUTH_COOKIE_SECURE: ${RAYHR_AUTH_COOKIE_SECURE:-false}
       RAYHR_AI_API_KEY: ${RAYHR_AI_API_KEY:-${RAYHR_OPENAI_API_KEY:-}}
       RAYHR_AI_BASE_URL: ${RAYHR_AI_BASE_URL:-}
@@ -58,11 +59,23 @@ services:
       RAYHR_EMAIL_FROM: ${RAYHR_EMAIL_FROM:-}
       RAYHR_APP_URL: ${RAYHR_APP_URL:-http://localhost:3000}
       RAYHR_REDIS_URL: ${RAYHR_REDIS_URL:-redis://redis:6379/0}
+      # Observability: /metrics on port 8000 (needs the token in production) and optional
+      # tracing, e.g. RAYHR_OTEL_ENDPOINT=http://jaeger:4318 with the observability profile.
+      RAYHR_METRICS_TOKEN: ${RAYHR_METRICS_TOKEN:-}
+      RAYHR_OTEL_ENDPOINT: ${RAYHR_OTEL_ENDPOINT:-}
+      RAYHR_OTEL_SAMPLE_RATIO: ${RAYHR_OTEL_SAMPLE_RATIO:-1.0}
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      # Ready: the database answers and its schema matches this code.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
     ports:
       - "127.0.0.1:8000:8000"
 
@@ -85,9 +98,11 @@ services:
       RAYHR_SMTP_PASSWORD: ${RAYHR_SMTP_PASSWORD:-}
       RAYHR_EMAIL_FROM: ${RAYHR_EMAIL_FROM:-}
       RAYHR_APP_URL: ${RAYHR_APP_URL:-http://localhost:3000}
+      RAYHR_OTEL_ENDPOINT: ${RAYHR_OTEL_ENDPOINT:-}
+      RAYHR_OTEL_SAMPLE_RATIO: ${RAYHR_OTEL_SAMPLE_RATIO:-1.0}
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy  # migrations have run
 
   frontend:
     build:
@@ -99,6 +114,25 @@ services:
       - backend
     ports:
       - "127.0.0.1:3000:3000"
+
+  # --- Optional monitoring: docker compose --profile observability up ----------------
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./infrastructure/observability:/etc/prometheus:ro
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  jaeger:
+    # Receives traces over OTLP (set RAYHR_OTEL_ENDPOINT=http://jaeger:4318); UI on :16686.
+    profiles: ["observability"]
+    image: jaegertracing/all-in-one:1.62.0
+    ports:
+      - "127.0.0.1:16686:16686"
 
 volumes:
   rayhr-pgdata:

@@ -221,6 +221,8 @@ class AutomationSummary(BaseModel):
     queued: int
     next_scheduled_at: datetime | None
     stalled: int = Field(description="Runs due more than 2 minutes ago that no worker picked up")
+    worker_last_seen_at: datetime | None = Field(
+        description="When any automation worker last finished a pass; null if none has run")
     jobs_failed: int = Field(description="Scheduled job runs that failed and await a retry")
     email_mode: Literal["smtp", "log", "not_configured"]
     emails_sent_7d: int

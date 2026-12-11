@@ -18,6 +18,7 @@ import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
 
+from app.core import metrics
 from app.core.config import get_settings
 
 log = logging.getLogger("rayhr.rate_limit")
@@ -172,7 +173,12 @@ class SlidingWindowLimiter:
 
     def hit(self, key: str) -> Decision:
         """Record an event; the result is falsy when the key is over its limit."""
-        k = self._key(key)
+        decision = self._hit(self._key(key))
+        if not decision:
+            metrics.RATE_LIMITED.labels(self.name).inc()
+        return decision
+
+    def _hit(self, k: str) -> Decision:
         store = _redis_store()
         if store is not None:
             try:

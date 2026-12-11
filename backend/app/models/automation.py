@@ -176,3 +176,22 @@ class ScheduledJobRun(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
     details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict,
                                           server_default=text("'{}'::jsonb"))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class WorkerHeartbeat(Base):
+    """One row per automation worker process, updated after every pass, so monitoring can
+    tell a stalled or stopped worker from an idle one. Holds no organisation data."""
+
+    __tablename__ = "worker_heartbeats"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_pass_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    passes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_passes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_result: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict,
+                                              comment="Counts from the last pass")
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

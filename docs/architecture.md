@@ -100,6 +100,37 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 - Password policy follows NIST SP 800-63B: length (12+) over composition rules, with
   common passwords and the person's email or name refused.
 
+## Single sign-on (Phase 7)
+- **OpenID Connect, authorization code with PKCE** (`services/sso.py`), one provider per
+  organisation in `sso_configs` (under RLS). The sign-in page posts the work email to
+  `/auth/sso/discover`, which finds the organisation by email domain (a domain belongs to
+  one organisation only). `/auth/sso/start` makes `state`, `nonce` and a PKCE verifier,
+  keeps them in a signed httpOnly cookie scoped to `/api/v1/auth/sso` for 10 minutes, and
+  redirects to the provider. `/auth/sso/callback` checks `state` against the cookie,
+  exchanges the code over a back channel (`client_secret_basic` when the provider
+  supports it) and validates the ID token: signature against the provider's JWKS
+  (asymmetric algorithms only), issuer, audience (and `azp` when there are several),
+  expiry with 60 s leeway, and nonce.
+- **Who gets in:** the email must be marked verified and in an allowed domain. The account
+  is found by the provider's `sub` first, then by email; the `sub` is stored on the
+  account at the first sign-in and a different `sub` for the same email is refused, so a
+  reassigned address at the provider can't take over an account. Changing the issuer
+  clears the links. Without a provisioning role only existing, active accounts get in;
+  a provisioning role can't hold `users.manage`, `organisation.manage` or
+  `agents.manage`. Deactivated accounts are refused.
+- **Requiring SSO** refuses password sign-in for everyone without `users.manage`. Those
+  accounts keep their password as break glass, and requiring SSO is refused unless one
+  with a password exists. Invitations then send the sign-in address; reset links are
+  refused.
+- **Fetching from the provider:** https only (http for localhost outside production), no
+  redirects, a 5 s timeout and a 512 KB cap; in production, hosts that resolve to
+  non-public addresses are refused (SSRF). Discovery documents and keys are cached for 10
+  minutes; an unknown `kid` triggers one refetch, for key rotation.
+- **Secrets:** the client secret is encrypted with Fernet under `RAYHR_SECRETS_KEY`, is
+  write-only in the API, and never reaches the audit trail. Every settings change, SSO
+  sign-in, refusal (also kept as the configuration's last error) and automatic account is
+  audited.
+
 ## Employee lifecycle and leave (Phase 3)
 - **Change history.** `PATCH /employees/{id}` diffs the record and writes one
   `employee_events` row per kind of change (job, department, position, manager, status),
@@ -408,8 +439,42 @@ approval requests and decisions are all recorded.
 configured. The frontend uses it to label unbuilt modules.
 
 ## Observability
-JSON structured logs with request id, method, path, status, duration, organisation and
-user. An `X-Request-ID` header is echoed on every response and stored on audit events.
+- **Logs:** one JSON object per line on stdout: time, level, logger, message and any
+  `extra` fields (request id, method, path, route template, status, duration,
+  organisation and user ids, worker counts). `X-Request-ID` is accepted or generated,
+  echoed on every response and stored on audit events. With tracing on, each line also
+  carries `trace_id` and `span_id`, stamped when the line is written. Logs hold ids, not
+  names or content.
+- **Metrics** (`core/metrics.py`): Prometheus text at `/metrics` on the API port, outside
+  `/api`, so the Next.js proxy never forwards it. In production it answers 404 unless
+  `RAYHR_METRICS_TOKEN` is set, and then only to that bearer token (compared in constant
+  time).
+  - Request counters and latency histograms are labelled by route template (`unmatched`
+    for 404s), so cardinality is bounded and no ids appear.
+  - Domain counters: sign-ins by method and outcome, rate-limit refusals, AI runs and
+    tokens.
+  - Workload gauges are read from the database at scrape time (cached 10 s, 3 s statement
+    timeout). A failure there becomes `rayhr_metrics_database_up 0` instead of a failed
+    scrape. They count across organisations, with no organisation label, so the
+    monitoring system holds no tenant data.
+  - Each process keeps its own counters; run one API process per container.
+- **Worker heartbeats:** `worker_heartbeats` gets one row per worker process, updated
+  after each pass (passes, failures, the last pass's counts) and marked on shutdown; rows
+  older than 7 days are pruned. It holds no organisation data, so it isn't under RLS.
+  Heartbeat writes never stop the worker.
+- **Health:** `/health/live` checks nothing but the process (for restarts). `/health/ready`
+  needs the database and a schema at this code's migration head. A schema *ahead* of the
+  code (a newer release migrated during a rolling deploy) still counts as ready, because
+  migrations keep the previous release working. Redis isn't required: rate limits fall
+  back to in-process counting.
+- **Tracing** (`core/tracing.py`): OpenTelemetry over OTLP/HTTP when
+  `RAYHR_OTEL_ENDPOINT` is set, with parent-based ratio sampling.
+  - FastAPI, SQLAlchemy and httpx are instrumented, plus spans for each worker pass and
+    phase.
+  - Spans carry no bodies or SQL parameter values, and query strings are stripped from URL
+    attributes (search terms, SSO codes). Probes and `/metrics` aren't traced.
+- **Alerting:** `infrastructure/observability/alerts.yml` (checked with `promtool`)
+  covers availability, errors and latency, background work, and sign-in abuse.
 
 ## Planned evolution
 - **Phase 4:** workflow models (`Workflow`, `WorkflowExecution`, steps) with idempotency

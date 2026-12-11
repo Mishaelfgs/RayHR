@@ -22,6 +22,8 @@ in control of every sensitive decision.
 | Organisation isolation: `organisation_id` on every tenant row, plus **Postgres row-level security** forced on tenant tables | ✅ tested |
 | Authentication: Argon2 hashing, JWT session in an httpOnly SameSite cookie, CSRF header check, "sign out everywhere" | ✅ tested |
 | Rate limits shared through Redis (sign-in per address and per account, password links, AI, every API call per person) with `Retry-After`; Content-Security-Policy and other security headers; dependency audits in CI | ✅ tested with Redis; counts in-process when Redis isn't set up |
+| Single sign-on (OpenID Connect): one provider per organisation, PKCE, verified email in an allowed domain, accounts bound to the provider's identity, optional automatic accounts and an optional requirement with administrators kept on passwords | ✅ tested against a mock provider and in a browser against a local one; needs your provider's client details |
+| Observability: Prometheus metrics (requests by route, sign-ins, rate limits, AI runs, queued work, live workers) with alert rules, worker heartbeats, liveness and readiness probes, optional OpenTelemetry tracing, JSON logs with request and trace ids | ✅ tested; tracing checked against a local OTLP receiver |
 | RBAC: permission catalogue, per-organisation roles, enforced in the backend | ✅ tested |
 | User and role administration: invite by single-use link, roles and employee link, deactivation that ends sessions, reset links, custom roles, change your own password; no privilege escalation or self lock-out | ✅ tested |
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
@@ -139,7 +141,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 147 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
+cd backend && uv run pytest                  # 199 tests: auth, SSO, user admin, RBAC, tenant isolation, rate limits and hardening, observability, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
@@ -170,6 +172,20 @@ the repository secret `GEMINI_API_KEY` (free, from aistudio.google.com) or
 `OPENAI_API_KEY` and picking the provider; it uses a throwaway database and attaches the
 report.
 
+## Monitoring
+- **Logs:** JSON on stdout, one line per request with its request id (also in the
+  `X-Request-ID` response header and on audit events).
+- **Metrics:** Prometheus text at `http://<api>:8000/metrics`. Set `RAYHR_METRICS_TOKEN`
+  in production and send it as a bearer token. `infrastructure/observability/` has a
+  scrape configuration and alert rules.
+- **Health:** `/api/v1/health/live` for restarts, `/api/v1/health/ready` for traffic (503
+  until migrations have run).
+- **Tracing:** set `RAYHR_OTEL_ENDPOINT` to an OTLP/HTTP collector for the API and the
+  worker.
+- Locally, `docker compose --profile observability up` adds Prometheus
+  (http://localhost:9090, with the alert rules loaded) and Jaeger (http://localhost:16686).
+  For traces, set `RAYHR_OTEL_ENDPOINT=http://jaeger:4318` in `.env`.
+
 ## Environment variables
 All configuration is environment-based; see [`.env.example`](.env.example). External
 services and keys that are **not needed yet**:
@@ -179,6 +195,10 @@ services and keys that are **not needed yet**:
 | `RAYHR_AI_API_KEY` (or the older `RAYHR_OPENAI_API_KEY`) | Now, for the AI assistant and screening summaries | Server-side only. Without it the AI says it isn't set up and nothing is simulated. OpenAI by default; for any OpenAI-compatible provider set `RAYHR_AI_BASE_URL` and `RAYHR_AI_MODEL`. Google Gemini has a free tier: `RAYHR_AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `RAYHR_AI_MODEL=gemini-2.5-flash` (or a current model), key from aistudio.google.com. Free tiers often let the provider use what it's sent, so use test data only. Optional: `RAYHR_AI_API` (`auto`, `responses`, `chat_completions`), `RAYHR_AI_TIMEOUT_SECONDS`, `RAYHR_AI_MAX_TURNS`, `RAYHR_AI_TRACE_EXPORT` (OpenAI only, off). |
 | SMTP server (`RAYHR_SMTP_*`, `RAYHR_EMAIL_FROM`, `RAYHR_APP_URL`) | Now, to send email | Any SMTP provider. Without it, notifications stay in RayHR and emails are recorded as *not sent*. Set it for the API and the worker. |
 | Redis (`RAYHR_REDIS_URL`) | Production | Shares rate limits across API instances. Required in production unless `RAYHR_RATE_LIMIT_BACKEND=memory` declares a single instance. Holds only hashed counters. |
+| `RAYHR_SECRETS_KEY` | To store an SSO client secret | A Fernet key that encrypts secrets RayHR keeps in the database. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it outside the database and its backups; if it changes, enter the client secret again. |
+| An OpenID Connect provider | To use single sign-on | Register RayHR as a web app with the redirect URI shown in Settings › Single sign-on (`{RAYHR_APP_URL}/api/v1/auth/sso/callback`) and scopes `openid email profile`. |
+| `RAYHR_METRICS_TOKEN` | Production, to scrape metrics | A long random string. `/metrics` on the API port answers only `Authorization: Bearer <token>`; without a token it's off in production (open in development). |
+| An OTLP collector (`RAYHR_OTEL_ENDPOINT`) | Optional | Base URL of an OpenTelemetry collector over OTLP/HTTP, such as `http://otel-collector:4318`, for tracing. `RAYHR_OTEL_SAMPLE_RATIO` (0–1) samples a share of traces. Standard `OTEL_EXPORTER_OTLP_HEADERS` work for collectors that need a key. |
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
 | Object storage (S3-compatible) | Phase 7 | Document files are stored in Postgres under RLS until then. |
 | pgvector | Phase 6 | Already enabled in the Docker image. |

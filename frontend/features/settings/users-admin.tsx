@@ -289,7 +289,8 @@ function DeactivateForm({ user, onClose }: { user: UserAdmin; onClose: () => voi
 function LinkView({ result, onClose }: { result: LinkResult; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const email = useEmailStatus();
-  const invite = result.purpose === "invite";
+  const invite = result.purpose !== "reset";
+  const sso = result.purpose === "sso";
   const sent = result.email_status === "queued";
   return (
     <div className="min-w-0 space-y-4">
@@ -300,8 +301,10 @@ function LinkView({ result, onClose }: { result: LinkResult; onClose: () => void
             ? email.data?.mode === "log"
               ? `Development mode: the email to ${result.user.email} is written to the worker log, not delivered.`
               : `Emailed to ${result.user.email}.`
-            : `Email isn't set up, so nothing was sent. Pass this link to ${result.user.email} yourself.`}{" "}
-          The link works once and expires {formatDate(result.expires_at)}. It isn&apos;t shown again; send a new one if it&apos;s lost.
+            : `Email isn't set up, so nothing was sent. Pass this ${sso ? "address" : "link"} to ${result.user.email} yourself.`}{" "}
+          {sso
+            ? "Your organisation requires single sign-on, so they sign in with your identity provider and don't set a RayHR password."
+            : <>The link works once and expires {formatDate(result.expires_at!)}. It isn&apos;t shown again; send a new one if it&apos;s lost.</>}
         </DialogDescription>
       </DialogHeader>
       <div className="bg-muted flex items-center gap-2 rounded-md p-2">
@@ -312,7 +315,7 @@ function LinkView({ result, onClose }: { result: LinkResult; onClose: () => void
           {copied ? <><Check /> Copied</> : <><Copy /> Copy</>}
         </Button>
       </div>
-      <p className="text-muted-foreground text-xs">Treat the link like a password: anyone who opens it first can set the password for this account.</p>
+      {!sso && <p className="text-muted-foreground text-xs">Treat the link like a password: anyone who opens it first can set the password for this account.</p>}
       <DialogFooter><Button onClick={onClose}>Done</Button></DialogFooter>
     </div>
   );

@@ -1,0 +1,19 @@
+# Prometheus for local development: `docker compose --profile observability up`.
+# Production: scrape each API instance's /metrics (port 8000, not the web app) and send
+# the token from RAYHR_METRICS_TOKEN, for example:
+#
+#   authorization:
+#     type: Bearer
+#     credentials_file: /etc/prometheus/rayhr-metrics-token
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: rayhr-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend:8000"]

@@ -13,6 +13,7 @@ from app.api.v1 import (
     people,
     performance,
     recruitment,
+    sso,
     system,
     users,
 )
@@ -22,6 +23,7 @@ api_router.include_router(system.router)
 api_router.include_router(auth.router)
 api_router.include_router(users.users_router)
 api_router.include_router(users.roles_router)
+api_router.include_router(sso.router)
 api_router.include_router(people.employees_router)
 api_router.include_router(people.departments_router)
 api_router.include_router(people.positions_router)

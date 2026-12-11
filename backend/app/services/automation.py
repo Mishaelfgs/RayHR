@@ -27,6 +27,7 @@ from app.models import (
     Employee,
     ScheduledJobRun,
     User,
+    WorkerHeartbeat,
     Workflow,
     WorkflowRun,
     WorkflowStepRun,
@@ -378,6 +379,8 @@ def summary(db: Session, actor: Actor) -> AutomationSummary:
                                              WorkflowRunStatus.WAITING]),
                      WorkflowRun.waiting_approval_id.is_(None),
                      WorkflowRun.next_attempt_at < now - timedelta(minutes=2)),
+        # Heartbeats hold no organisation data, so every organisation sees them.
+        worker_last_seen_at=db.scalar(select(func.max(WorkerHeartbeat.last_pass_at))),
         jobs_failed=db.scalar(select(func.count()).where(
             ScheduledJobRun.organisation_id == org,
             ScheduledJobRun.status == JobRunStatus.FAILED)) or 0,

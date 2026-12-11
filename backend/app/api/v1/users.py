@@ -51,8 +51,9 @@ def _read(db, principal: Principal, user: User, pending=None) -> UserAdminRead:
 
 
 def _link(db, principal: Principal, user: User, link: accounts.IssuedLink) -> LinkResult:
-    return LinkResult(user=_read(db, principal, user, link.token), link=link.url,
-                      purpose=link.token.purpose, expires_at=link.token.expires_at,
+    t = link.token
+    return LinkResult(user=_read(db, principal, user, t or False), link=link.url,
+                      purpose=t.purpose if t else "sso", expires_at=t.expires_at if t else None,
                       email_status=link.email.status)
 
 

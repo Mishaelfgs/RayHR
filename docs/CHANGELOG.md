@@ -2,6 +2,89 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.18.0] - 2026-12-11 - Phase 7 (part 4): observability
+
+### Added
+- **Prometheus metrics** at `/metrics` on the API's port (not under `/api`, so the web
+  app never exposes it). Off in production unless `RAYHR_METRICS_TOKEN` is set; scrapers
+  then send it as a bearer token.
+  - Requests by method, route template and status, with latency histograms and requests
+    in progress. Labels use templates such as `/api/v1/employees/{employee_id}`, never raw
+    paths, so no IDs end up in the monitoring system.
+  - Sign-ins by method and outcome (success, invalid, throttled, SSO refusals by reason),
+    rate-limit refusals by limiter, AI runs by kind and outcome, and tokens used.
+  - Work waiting in the database, read at scrape time: unfinished workflow runs and those
+    more than 5 minutes past due, emails waiting and the oldest one's age, failed emails
+    and scheduled jobs in the last day, pending approvals, live automation workers,
+    database connections in use, and process CPU and memory.
+  - Totals across organisations only: no organisation or person is ever a label.
+- **Worker heartbeats:** each automation worker records every pass, so a stopped or stuck
+  worker shows up (`rayhr_workers_alive`). Automation Studio's "runs are waiting" warning
+  now says when the worker was last seen.
+- **Health probes:** `GET /api/v1/health/live` (the process answers) and
+  `GET /api/v1/health/ready` (the database answers and its schema matches the code; 503
+  while migrations are pending). Docker Compose uses the readiness probe, and the worker
+  waits for it.
+- **OpenTelemetry tracing**, off unless `RAYHR_OTEL_ENDPOINT` names an OTLP/HTTP
+  collector: API requests, database queries, calls to the identity and AI providers, and
+  each worker pass and phase. `RAYHR_OTEL_SAMPLE_RATIO` samples a share of traces.
+- **Logs:** every JSON log line now keeps its extra fields (the worker's counts, the
+  matched route) and carries `trace_id` and `span_id` when tracing is on. Unhandled
+  errors are logged with their request id. Health probes log at debug level.
+- **Monitoring kit:** `infrastructure/observability/` holds a Prometheus configuration and
+  12 alert rules: API or worker down, error rate, latency, database pool, stalled
+  workflows, email backlog and failures, failed scheduled jobs, sign-in failure spikes and
+  SSO refusals. `docker compose --profile observability up` adds Prometheus and Jaeger.
+
+### Security
+- Traces hold no request or response bodies and no SQL parameter values; query strings
+  are removed from URLs, because they can carry search terms and single sign-on codes.
+
+### Fixed
+- Running migrations in the same process (as the test suite does) no longer switches off
+  the application's loggers.
+
+## [0.17.0] - 2026-12-11 - Phase 7 (part 3): single sign-on
+
+### Added
+- **OpenID Connect single sign-on**, one identity provider per organisation (Microsoft
+  Entra ID, Google Workspace, Okta, Keycloak or any OIDC provider). Set up in
+  Settings › Single sign-on (`organisation.manage`): issuer, client ID, optional client
+  secret, email domains, and a redirect URI to register with the provider. RayHR reads
+  the provider's discovery document when you save, and **Test connection** checks it and
+  its signing keys without signing anyone in.
+- **Sign-in page:** "Sign in with single sign-on" asks for the work email, finds the
+  organisation by its domain and continues to the provider. A refused sign-in comes back
+  with a plain reason (expired attempt, unverified email, no account, and so on), and the
+  settings page shows the last refusal for administrators.
+- **Accounts:** by default only people with a RayHR account can sign in this way. An
+  organisation can choose a role for accounts created at the first sign-in; roles that
+  manage users, the organisation or AI agents can't be used for that.
+- **Require single sign-on:** password sign-in stops, except for accounts that can manage
+  users, which keep their password as the way back in if the provider fails. Requiring it
+  needs at least one such account with a password. Invitations then send the sign-in
+  address instead of a password link, and reset links aren't offered.
+- `RAYHR_SECRETS_KEY` (a Fernet key) encrypts the client secret in the database. Without
+  it, public clients still work, and a secret can't be saved.
+
+### Security
+- Authorization code flow with PKCE (S256), and `state` and `nonce` kept in a signed,
+  httpOnly cookie that lasts 10 minutes, so a sign-in can't be started in one browser and
+  finished in another.
+- The ID token's signature is checked against the provider's published keys (asymmetric
+  algorithms only; keys are fetched again once if a new one appears), along with issuer,
+  audience, expiry and nonce. The email must be verified by the provider and in an
+  allowed domain, and a domain can belong to only one organisation.
+- Each account is bound to the provider's subject at its first sign-in, so if the provider
+  later gives the same email address to someone else, they can't take over the account.
+  Changing the provider clears these links.
+- Provider addresses must use https (plain http only for localhost outside production).
+  Redirects aren't followed, responses are capped in size and time, and in production
+  addresses on private networks are refused, so the settings can't be used to reach
+  internal services.
+- Every change to the settings and every SSO sign-in, refusal and automatic account is
+  audited. The client secret is never returned by the API or written to the audit trail.
+
 ## [0.16.0] - 2026-12-11 - Phase 7 (part 2): shared rate limits and security hardening
 
 ### Added

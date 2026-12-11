@@ -62,9 +62,26 @@ def revoke_outstanding(db: Session, user_id: uuid.UUID) -> None:
 
 @dataclass
 class IssuedLink:
-    token: AccountToken
+    token: AccountToken | None  # None: the organisation signs in with SSO, no password
     url: str
     email: EmailMessage
+
+
+def sso_welcome(db: Session, actor: Actor, user: User) -> IssuedLink:
+    """For an organisation that requires single sign-on: no password link, just where to
+    sign in. The caller commits."""
+    revoke_outstanding(db, user.id)
+    org = db.get(Organisation, user.organisation_id)
+    org_name = org.name if org else "your organisation"
+    url = f"{get_settings().app_url.rstrip('/')}/login?sso=1"
+    body = (f"{actor.label} has created a RayHR account for you at {org_name}.\n\n"
+            f"Sign in with your {org_name} account (single sign-on) here:\n{url}\n\n"
+            f"Use this email address: {user.email}")
+    msg = email_svc.enqueue_account_email(db, organisation_id=user.organisation_id, user=user,
+                                          subject=f"You're invited to RayHR for {org_name}",
+                                          body=body)
+    db.flush()
+    return IssuedLink(token=None, url=url, email=msg)
 
 
 def issue(db: Session, actor: Actor, user: User, purpose: AccountTokenPurpose) -> IssuedLink:

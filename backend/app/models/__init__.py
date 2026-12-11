@@ -11,6 +11,7 @@ from app.models.agents import (
 from app.models.attendance import AttendanceCorrection, AttendanceRecord
 from app.models.automation import (
     ScheduledJobRun,
+    WorkerHeartbeat,
     Workflow,
     WorkflowEvent,
     WorkflowRun,
@@ -27,6 +28,7 @@ from app.models.identity import (
     AccountToken,
     Permission,
     Role,
+    SsoConfig,
     User,
     role_permissions,
     user_roles,
@@ -59,8 +61,10 @@ __all__ = [
     "AgentRun",
     "AgentStep",
     "ScreeningSummary",
+    "SsoConfig",
     "ScheduledJobRun",
     "EmailMessage",
+    "WorkerHeartbeat",
     "Workflow",
     "WorkflowEvent",
     "WorkflowRun",
