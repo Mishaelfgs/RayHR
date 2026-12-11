@@ -6,7 +6,7 @@
 | 2 Command Centre | Overview KPIs, approval centre, activity feed, AI command interface, workforce charts | ✅ Done on live data. Agent and automation panels show "not enabled" until Phases 4–5 |
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
-| 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | Planned |
+| 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ⏳ Assistant, specialists, controlled tools, guardrails, autonomy levels and run history done; evals and screening summaries next |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | Planned |
 
@@ -48,3 +48,14 @@ delivered in Phase 4 as scheduled HR jobs.
 - Later: more step types once they can be made safe (e.g. creating a task or a
   document from a template, always through an approval), visual canvas, and Temporal if
   workflows outgrow the Postgres engine.
+
+## Phase 5 detail
+
+- ✅ **AI assistant:** OpenAI Agents SDK orchestrator handing over to People, Time off,
+  Learning, Performance and Recruitment specialists; permission-checked read tools; leave
+  requests, cancellations and course enrolments prepared as proposals; autonomy levels by
+  organisation and role; output guardrail; per-person limits; conversations, run history
+  with every step, and oversight without conversation text.
+- Next: an evaluation suite (expected tools, refusals of human-only decisions, prompt
+  injection cases) run against the live model; recruitment screening summaries that never
+  decide; more tools as their safety is worked out.

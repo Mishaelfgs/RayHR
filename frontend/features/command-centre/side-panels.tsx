@@ -9,7 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate } from "@/lib/utils";
 import { can } from "@/lib/permissions";
-import { useAutomationSummary, useCapabilities, useMe } from "@/services/queries";
+import { LEVEL_LABEL } from "@/features/agents/parts";
+import { useAgentStatus, useAgentSummary, useAutomationSummary, useMe } from "@/services/queries";
 import type { DashboardSummary } from "@/types/api";
 
 export function UpcomingEvents({ data }: { data?: DashboardSummary }) {
@@ -55,38 +56,63 @@ export function UpcomingEvents({ data }: { data?: DashboardSummary }) {
   );
 }
 
-/** Agent activity (not built yet: says so) and the live automation overview. */
+/** Assistant activity and the live automation overview. */
 export function OperationsReadiness() {
-  const { data } = useCapabilities();
-  const agents = data?.modules.find((m) => m.key === "agents");
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>AI agent activity</CardTitle>
-            <CardDescription>{agents?.detail ?? "Loading…"}</CardDescription>
-          </div>
-          {agents && <Badge variant="muted">Phase {agents.phase}</Badge>}
-        </CardHeader>
-        <CardContent>
+      <AgentActivity />
+      <AutomationOverview />
+    </div>
+  );
+}
+
+function AgentActivity() {
+  const { data: me } = useMe();
+  const manage = can(me, "agents.manage");
+  const { data: status } = useAgentStatus();
+  const { data: s, isLoading } = useAgentSummary(manage);
+  const tiles = manage && s ? [
+    { label: "Requests in 7 days", value: s.runs_7d },
+    { label: "People using it", value: s.people_7d },
+    { label: "Changes made", value: s.actions_executed_7d },
+    { label: "Failed or blocked", value: s.failed_7d },
+  ] : null;
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>AI assistant</CardTitle>
+          <CardDescription>
+            {!status ? "Loading…" : !status.configured ? "Not set up: the server has no OpenAI API key." : !status.enabled
+              ? "Switched off for your organisation." : `Working at the ${LEVEL_LABEL[status.level]} level for you.`}
+          </CardDescription>
+        </div>
+        <Bot className="text-muted-foreground size-5" />
+      </CardHeader>
+      <CardContent>
+        {manage && isLoading && <Skeleton className="h-24" />}
+        {tiles && (
           <div className="grid grid-cols-2 gap-2">
-            {["Active agents", "Completed tasks", "Awaiting approval", "Failed tasks"].map((label) => (
-              <div key={label} className="rounded-lg border border-dashed px-3 py-2.5">
-                <p className="text-muted-foreground text-[11px]">{label}</p>
-                <p className="text-muted-foreground mt-1 text-sm">Not enabled</p>
+            {tiles.map((t) => (
+              <div key={t.label} className="rounded-lg border px-3 py-2.5">
+                <p className="text-muted-foreground text-[11px]">{t.label}</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{t.value}</p>
               </div>
             ))}
           </div>
-          <p className="text-muted-foreground mt-3 flex items-center gap-1.5 text-xs">
-            <Bot className="size-3.5" />
-            No agents run in this deployment yet, so there is nothing to report.{" "}
-            <Link href="/agents" className="text-primary hover:underline">Learn more</Link>
+        )}
+        {!manage && status && (
+          <p className="text-muted-foreground text-sm">
+            {status.configured && status.enabled
+              ? `${Math.max(status.daily_run_limit - status.runs_today, 0)} of ${status.daily_run_limit} requests left today.`
+              : "Nothing to report."}
           </p>
-        </CardContent>
-      </Card>
-      <AutomationOverview />
-    </div>
+        )}
+        <Link href={manage ? "/agents?tab=oversight" : "/agents"} className="text-primary mt-3 inline-block text-xs hover:underline">
+          {manage ? "Open oversight" : "Open the assistant"}
+        </Link>
+      </CardContent>
+    </Card>
   );
 }
 

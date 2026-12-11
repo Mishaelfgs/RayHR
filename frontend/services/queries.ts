@@ -4,6 +4,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  AgentAction,
+  AgentCatalogue,
+  AgentConversation,
+  AgentConversationDetail,
+  AgentPolicy,
+  AgentPolicyInput,
+  AgentRun,
+  AgentStatus,
+  AgentSummary,
+  OversightRun,
   AckStatus,
   JobInfo,
   JobRun,
@@ -1135,3 +1145,67 @@ export function useRetryJobRun() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["automation"] }),
   });
 }
+
+// --- AI assistant ----------------------------------------------------------------------
+
+export const useAgentStatus = () =>
+  useQuery({ queryKey: ["agents", "status"], queryFn: () => api.get<AgentStatus>("/agents/status") });
+
+export const useAgentCatalogue = (enabled = true) =>
+  useQuery({ queryKey: ["agents", "catalogue"], queryFn: () => api.get<AgentCatalogue>("/agents/catalogue"), enabled, staleTime: 300_000 });
+
+export const useConversations = (enabled = true) =>
+  useQuery({ queryKey: ["agents", "conversations"], queryFn: () => api.get<AgentConversation[]>("/agents/conversations"), enabled });
+
+export const useConversation = (id: string | null) =>
+  useQuery({
+    queryKey: ["agents", "conversation", id],
+    queryFn: () => api.get<AgentConversationDetail>(`/agents/conversations/${id}`),
+    enabled: !!id,
+  });
+
+export function useAsk() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { instruction: string; conversation_id?: string | null }) => api.post<AgentRun>("/agents/ask", body),
+    onSuccess: (run) => {
+      qc.invalidateQueries({ queryKey: ["agents", "conversations"] });
+      qc.invalidateQueries({ queryKey: ["agents", "conversation", run.conversation_id] });
+      qc.invalidateQueries({ queryKey: ["agents", "status"] });
+      // Low-risk actions may have changed records already.
+      if (run.actions.some((a) => a.status === "executed")) qc.invalidateQueries();
+    },
+  });
+}
+
+export function useActionDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: "confirm" | "dismiss" }) =>
+      api.post<AgentAction>(`/agents/actions/${id}/${decision}`),
+    // A confirmed action changes leave, learning and so on: refresh everything.
+    onSettled: () => qc.invalidateQueries(),
+  });
+}
+
+export const useAgentPolicy = (enabled = true) =>
+  useQuery({ queryKey: ["agents", "policy"], queryFn: () => api.get<AgentPolicy>("/agents/policy"), enabled });
+
+export function useUpdateAgentPolicy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AgentPolicyInput) => api.put<AgentPolicy>("/agents/policy", body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["agents"] }),
+  });
+}
+
+export const useAgentSummary = (enabled = true) =>
+  useQuery({ queryKey: ["agents", "summary"], queryFn: () => api.get<AgentSummary>("/agents/summary"), enabled, refetchInterval: 60_000 });
+
+export const useAgentRuns = (params: { status?: string; page?: number }, enabled = true) =>
+  useQuery({
+    queryKey: ["agents", "runs", params],
+    queryFn: () => api.get<Page<OversightRun>>("/agents/runs", { ...params, page_size: 25 }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });

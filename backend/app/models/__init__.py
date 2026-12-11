@@ -1,5 +1,12 @@
 """ORM models. Importing this package registers every table on ``Base.metadata``."""
 
+from app.models.agents import (
+    AgentAction,
+    AgentConversation,
+    AgentPolicy,
+    AgentRun,
+    AgentStep,
+)
 from app.models.attendance import AttendanceCorrection, AttendanceRecord
 from app.models.automation import (
     ScheduledJobRun,
@@ -37,6 +44,11 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "AgentAction",
+    "AgentConversation",
+    "AgentPolicy",
+    "AgentRun",
+    "AgentStep",
     "ScheduledJobRun",
     "EmailMessage",
     "Workflow",

@@ -20,10 +20,9 @@ Browser ──► Next.js (UI, /api/v1 proxy) ──► FastAPI
 2. **Services** are deterministic and reusable by routers, workflows and agent tools alike.
    They enforce business rules (for example, that a manager must exist in the same
    organisation) and write audit events.
-3. **Agents (Phase 5) will never touch the database.** They call *tools*, which are thin
-   wrappers over the same services, run as the invoking user, with the same permission
-   checks and approval gates. The `Actor` type (`user | system | workflow | agent`) is
-   already threaded through services and the audit log for this.
+3. **Agents never touch the database.** They call *tools*, which are thin wrappers over
+   the same services, run as the invoking user in their tenant session, with the same
+   permission checks and approval gates (see *AI assistant guardrails*).
 4. **Approvals** are created by any actor but can only be decided by a human user
    (`approvals/service.py` rejects non-user actors). A module registers a *decision
    handler* for its approval type (`register_decision_handler`). The handler applies the
@@ -281,11 +280,49 @@ identity is snapshotted (id plus label) instead of foreign-keyed, so records nev
 to change. Sign-ins, failed sign-ins, sign-outs, employee and department creation, and
 approval requests and decisions are all recorded.
 
+## AI assistant guardrails (Phase 5)
+- **Shape.** `app/agents/` builds an OpenAI Agents SDK graph per request: the RayHR
+  Assistant hands over to specialists (People, Time off, Learning, Performance,
+  Recruitment), which can hand back. Each specialist only has its area's tools. A
+  follow-up continues with the last specialist and the conversation's history (bounded).
+- **Tools, not data access.** Every tool calls RayHR's services as the person asking,
+  in their RLS-scoped session, and checks the same permissions as the API. Tools never
+  return dates of birth, home contact details, emergency contacts, pay or review ratings.
+  They run one at a time on the run's own thread (parallel tool calls are off).
+- **Figures come from RayHR.** Balances, working days and the facts on an action card are
+  computed by the leave and learning services; the instructions forbid the model from
+  calculating them and tell it to report tool results as given.
+- **Actions are proposals.** The only changes are `request_leave`, `cancel_leave` and
+  `enrol_course`, each for the person's own records. RayHR checks a proposal before it
+  is shown and again when it runs. What happens depends on the autonomy level:
+  *Assist* offers no action tools; *Recommend* shows a suggestion with a link;
+  *Execute with approval* shows a card that runs only when the person confirms;
+  *Controlled autonomy* runs low-risk actions (course enrolment) at once, as the person,
+  labelled "via RayHR Assistant", and still asks for the rest. Levels are set per
+  organisation and per role (a person gets the highest among their roles).
+- **Human-only decisions have no tool:** approving or rejecting, screening, rejecting or
+  hiring candidates, ratings, terminations, discipline and pay.
+- **Untrusted text.** Tool results are data; text written by people (course descriptions,
+  goals) is marked as such and the instructions say never to follow it. Even if a model
+  were misled, its reach is the person's own permissions and confirmable actions.
+- **Output guardrail.** A deterministic SDK output guardrail withholds any answer that
+  looks like a credential (API keys, JWTs, private keys, "password: …").
+- **Records and oversight.** Each request is an `agent_runs` row created before the model
+  is called; every tool call and handoff is an `agent_steps` row committed as it happens,
+  so failures keep their trail. Executed actions are audited (`agent.action_executed`).
+  Conversations are private to their author; people with `agents.manage` see who asked,
+  which tools ran, what changed and the outcome, but not the question or answer.
+- **Limits.** Per-person daily limit (organisation setting), six requests a minute,
+  12 model turns, a 60-second provider timeout, 4,000-character instructions.
+- **Secrets and tracing.** The OpenAI key is read from the environment on the server and
+  never returned. Export of SDK traces to OpenAI is off by default.
+- **Honest availability.** Without a key `POST /agents/ask` returns `503 ai_unavailable`,
+  no run is recorded and the UI says the assistant isn't set up. Tests run the real SDK
+  loop against the SDK's scripted test model; the application never substitutes one.
+
 ## Honesty about capabilities
 `GET /api/v1/system/capabilities` describes which modules are live and whether AI is
-configured. The frontend uses it to label unbuilt modules. `POST /api/v1/agents/commands`
-returns `503 ai_unavailable` until the orchestration layer exists, and nothing is
-simulated.
+configured. The frontend uses it to label unbuilt modules.
 
 ## Observability
 JSON structured logs with request id, method, path, status, duration, organisation and
@@ -295,9 +332,8 @@ user. An `X-Request-ID` header is echoed on every response and stored on audit e
 - **Phase 4:** workflow models (`Workflow`, `WorkflowExecution`, steps) with idempotency
   keys, retries and approval steps. In-process runner first; Temporal for durable
   long-running workflows; n8n for lightweight external integrations.
-- **Phase 5:** OpenAI Agents SDK orchestrator with specialist agents as tools or handoffs,
-  guardrails, tracing, and configurable autonomy levels (Assist, Recommend, Execute with
-  approval, Controlled autonomy) by organisation, role and action risk.
+- **Phase 5 (remaining):** recruitment screening summaries (never decisions), more
+  specialist tools, and an evaluation suite run against the live model.
 - **Phase 6:** policy ingestion into pgvector with effective dates and versioning, and
   per-organisation retrieval. Retrieved text is treated as untrusted data, never as
   instructions.

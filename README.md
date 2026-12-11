@@ -3,12 +3,12 @@
 **Your Intelligent People Operations Partner.**
 
 RayHR is a multi-tenant People Operations platform. It combines core HR management,
-deterministic workflow automation and (from Phase 5) supervised AI agents. Automation is
+deterministic workflow automation and a supervised AI assistant. Automation is
 the execution foundation and the agents are the reasoning layer on top of it. People stay
 in control of every sensitive decision.
 
-> **Status: Phase 1 (Foundation) and the Command Centre are complete. Phase 3 is in progress:
-> People Management and Leave are live.**
+> **Status: Phases 1–4 are complete and Phase 5 (Agentic AI) is in progress: the AI
+> assistant with specialists, controlled tools, autonomy levels and oversight is live.**
 > Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
 > never sample data. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -23,7 +23,7 @@ in control of every sensitive decision.
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
 | Append-only audit trail (UPDATE, DELETE and TRUNCATE blocked by a database trigger) | ✅ tested |
 | Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |
-| AI command interface | ✅ wired to `/agents/commands`, which **honestly reports that AI is not enabled** until Phase 5 |
+| AI assistant (OpenAI Agents SDK): an orchestrator that hands over to People, Time off, Learning, Performance and Recruitment specialists; read tools and prepared changes (request or cancel leave, enrol in a course) that run only through RayHR's services as the person asking; four autonomy levels by organisation and role; an output guardrail; run history with every tool call; oversight for admins without the conversation text; daily limits | ✅ tested against a scripted model; needs `RAYHR_OPENAI_API_KEY` to answer, and says so plainly without it |
 | People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
 | Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |
 | Termination through a high-risk approval: on approval, employment ends, sign-in is revoked and future leave is cancelled | ✅ tested |
@@ -49,7 +49,7 @@ backend/            FastAPI app (Python 3.12+, SQLAlchemy 2, Alembic, Pydantic v
   app/models/       ORM models
   app/schemas/      Pydantic request/response schemas
   app/services/     deterministic HR business services (audit, people, dashboard, …)
-  app/agents/       Phase 5: orchestrator + specialist agents (empty by design)
+  app/agents/       AI assistant: agents, tools, actions, runtime (OpenAI Agents SDK)
   app/automation/   workflow engine: event catalogue, outbox, engine, worker
   app/knowledge/    Phase 6: ingestion + retrieval (empty by design)
   migrations/       Alembic migrations (incl. RLS policies + audit trigger)
@@ -133,7 +133,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 121 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, recruitment, performance
+cd backend && uv run pytest                  # 130 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
@@ -146,7 +146,7 @@ services and keys that are **not needed yet**:
 
 | Variable / service | Needed from | Notes |
 |---|---|---|
-| `RAYHR_OPENAI_API_KEY` | Phase 5 | When unset, RayHR reports the AI layer as *not configured*. |
+| `RAYHR_OPENAI_API_KEY` | Now, for the AI assistant | Server-side only. Without it the assistant says it isn't set up and nothing is simulated. Optional: `RAYHR_AI_MODEL` (defaults to the Agents SDK's default model), `RAYHR_AI_TIMEOUT_SECONDS`, `RAYHR_AI_MAX_TURNS`, `RAYHR_AI_TRACE_EXPORT` (off: traces would copy HR data to OpenAI's dashboard). |
 | SMTP server (`RAYHR_SMTP_*`, `RAYHR_EMAIL_FROM`, `RAYHR_APP_URL`) | Now, to send email | Any SMTP provider. Without it, notifications stay in RayHR and emails are recorded as *not sent*. Set it for the API and the worker. |
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
 | Object storage (S3-compatible) | Phase 7 | Document files are stored in Postgres under RLS until then. |

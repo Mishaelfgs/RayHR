@@ -52,8 +52,15 @@ class Settings(BaseSettings):
     # direct browser access during development.
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
-    # AI (Phase 5). When absent, the AI layer reports itself as not configured.
+    # AI assistant (Phase 5). Without a key the assistant reports itself as not configured
+    # and nothing is simulated. The key stays on the server and is never returned.
     openai_api_key: SecretStr | None = None
+    ai_model: str | None = None  # None: the OpenAI Agents SDK's default model
+    ai_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    ai_max_turns: int = Field(default=12, ge=2, le=30)
+    # Send traces of agent runs to OpenAI's tracing dashboard. Off by default: RayHR keeps
+    # its own run history, and traces would copy HR data to another service.
+    ai_trace_export: bool = False
 
     @property
     def is_production(self) -> bool:
