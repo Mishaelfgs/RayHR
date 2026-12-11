@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { useSaveWorkflow } from "@/services/queries";
+import { useEmailStatus, useSaveWorkflow } from "@/services/queries";
 import type { AutomationCatalogue, Option, WfCondition, WfRecipient, WfStep, Workflow, WorkflowInput, WorkflowTrigger } from "@/types/api";
 import { TRIGGER_ICON, WEEKDAYS, describeStep, describeTrigger, ordinal, toInput } from "./labels";
 
@@ -88,7 +88,8 @@ export function WorkflowBuilder({ open, workflow, catalogue, onClose, onSaved }:
 
 function Builder({ workflow, cat, onClose, onSaved }: { workflow: Workflow | null; cat: AutomationCatalogue; onClose: () => void; onSaved: () => void }) {
   const [draft, setDraft] = useState<WorkflowInput | null>(workflow ? toInput(workflow) : null);
-  if (!draft) return <TemplatePicker cat={cat} onPick={(t) => setDraft(structuredClone(t))} />;
+  // Templates only list what they set; fill in the rest from the blank workflow.
+  if (!draft) return <TemplatePicker cat={cat} onPick={(t) => setDraft({ ...structuredClone(BLANK), ...structuredClone(t) })} />;
   return <Editor workflow={workflow} draft={draft} setDraft={setDraft} cat={cat} onClose={onClose} onSaved={onSaved} />;
 }
 
@@ -313,6 +314,7 @@ function StepCard({ index, step, count, cat, fields, employee, onChange, onMove,
             <FormField label="Link to a RayHR page" htmlFor={`${id}-link`} hint="Optional, e.g. /leave">
               <Input id={`${id}-link`} maxLength={300} placeholder="/" value={step.link ?? ""} onChange={(e) => onChange({ ...step, link: e.target.value })} />
             </FormField>
+            <EmailOption id={`${id}-email`} checked={!!step.email} onChange={(email) => onChange({ ...step, email })} />
           </>
         )}
         {step.type === "request_approval" && (
@@ -371,6 +373,22 @@ function StepCard({ index, step, count, cat, fields, employee, onChange, onMove,
         )}
       </div>
     </li>
+  );
+}
+
+function EmailOption({ id, checked, onChange }: { id: string; checked: boolean; onChange: (v: boolean) => void }) {
+  const { data: status } = useEmailStatus();
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="flex items-center gap-2 text-sm">
+        <input id={id} type="checkbox" className="accent-primary size-4" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Also send by email
+      </label>
+      <p className="text-muted-foreground pl-6 text-xs">
+        {status?.mode === "not_configured"
+          ? "Email delivery isn't set up yet, so for now this step notifies in RayHR only."
+          : "People who have switched email off in their settings get the in-app notification only."}
+      </p>
+    </div>
   );
 }
 

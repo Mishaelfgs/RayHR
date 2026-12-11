@@ -33,6 +33,15 @@ services:
       RAYHR_JWT_SECRET: ${RAYHR_JWT_SECRET:?set in .env}
       RAYHR_AUTH_COOKIE_SECURE: ${RAYHR_AUTH_COOKIE_SECURE:-false}
       RAYHR_OPENAI_API_KEY: ${RAYHR_OPENAI_API_KEY:-}
+      # The API queues email and reports the mode; the worker sends.
+      RAYHR_EMAIL_BACKEND: ${RAYHR_EMAIL_BACKEND:-smtp}
+      RAYHR_SMTP_HOST: ${RAYHR_SMTP_HOST:-}
+      RAYHR_SMTP_PORT: ${RAYHR_SMTP_PORT:-587}
+      RAYHR_SMTP_SECURITY: ${RAYHR_SMTP_SECURITY:-starttls}
+      RAYHR_SMTP_USERNAME: ${RAYHR_SMTP_USERNAME:-}
+      RAYHR_SMTP_PASSWORD: ${RAYHR_SMTP_PASSWORD:-}
+      RAYHR_EMAIL_FROM: ${RAYHR_EMAIL_FROM:-}
+      RAYHR_APP_URL: ${RAYHR_APP_URL:-http://localhost:3000}
     depends_on:
       db:
         condition: service_healthy
@@ -50,6 +59,14 @@ services:
       RAYHR_DATABASE_URL: postgresql+psycopg://${RAYHR_DB_USER:-rayhr}:${RAYHR_DB_PASSWORD}@db:5432/${RAYHR_DB_NAME:-rayhr}
       RAYHR_JWT_SECRET: ${RAYHR_JWT_SECRET:?set in .env}
       RAYHR_WORKER_POLL_SECONDS: ${RAYHR_WORKER_POLL_SECONDS:-5}
+      RAYHR_EMAIL_BACKEND: ${RAYHR_EMAIL_BACKEND:-smtp}
+      RAYHR_SMTP_HOST: ${RAYHR_SMTP_HOST:-}
+      RAYHR_SMTP_PORT: ${RAYHR_SMTP_PORT:-587}
+      RAYHR_SMTP_SECURITY: ${RAYHR_SMTP_SECURITY:-starttls}
+      RAYHR_SMTP_USERNAME: ${RAYHR_SMTP_USERNAME:-}
+      RAYHR_SMTP_PASSWORD: ${RAYHR_SMTP_PASSWORD:-}
+      RAYHR_EMAIL_FROM: ${RAYHR_EMAIL_FROM:-}
+      RAYHR_APP_URL: ${RAYHR_APP_URL:-http://localhost:3000}
     depends_on:
       backend:
         condition: service_started

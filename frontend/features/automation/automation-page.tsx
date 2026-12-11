@@ -20,10 +20,14 @@ import {
 } from "@/services/queries";
 import type { AutomationCatalogue, Workflow } from "@/types/api";
 import { WorkflowBuilder } from "./builder";
+import { EmailLog } from "./email-log";
 import { RUN_STATUS, RUN_STATUSES, RunStatusBadge, TRIGGER_ICON, describeStep, describeTrigger, formatDateTime, relative } from "./labels";
 import { RunDrawer, RunNowDialog } from "./run-drawer";
 
-type Tab = "workflows" | "runs";
+type Tab = "workflows" | "runs" | "email";
+const TABS: { key: Tab; label: string }[] = [
+  { key: "workflows", label: "Workflows" }, { key: "runs", label: "Run history" }, { key: "email", label: "Email" },
+];
 
 export function AutomationPage() {
   const { data: me, isLoading } = useMe();
@@ -40,7 +44,7 @@ export function AutomationPage() {
 
   if (isLoading || !me) return <Skeleton className="h-96 rounded-xl" />;
   if (!allowed) return <Card><RestrictedState permission="workflows.read" /></Card>;
-  const tab: Tab = params.get("tab") === "runs" ? "runs" : "workflows";
+  const tab: Tab = TABS.find((t) => t.key === params.get("tab"))?.key ?? "workflows";
   const go = (t: Tab, extra: Record<string, string> = {}) =>
     router.replace(`${pathname}?${new URLSearchParams({ tab: t, ...extra })}`, { scroll: false });
   const s = summary.data;
@@ -79,11 +83,12 @@ export function AutomationPage() {
       </div>
       <div className="border-b" role="tablist">
         <div className="-mb-px flex gap-1">
-          {(["workflows", "runs"] as Tab[]).map((t) => (
+          {TABS.map(({ key: t, label }) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => go(t)}
                     className={cn("border-b-2 px-3 py-2 text-sm transition-colors",
                       tab === t ? "border-primary text-foreground font-medium" : "text-muted-foreground hover:text-foreground border-transparent")}>
-              {t === "workflows" ? "Workflows" : "Run history"}
+              {label}
+              {t === "email" && !!s?.emails_failed_7d && <Badge variant="destructive" className="ml-1.5">{s.emails_failed_7d}</Badge>}
             </button>
           ))}
         </div>
@@ -91,6 +96,8 @@ export function AutomationPage() {
       {tab === "workflows" ? (
         <Workflows manage={manage} catalogue={catalogue.data} onEdit={setEditing} onRun={setRunning}
                    onHistory={(w) => go("runs", { workflow: w.id })} />
+      ) : tab === "email" ? (
+        <EmailLog manage={manage} />
       ) : (
         <Runs workflowId={params.get("workflow")} status={params.get("status")}
               onFilter={(f) => go("runs", Object.fromEntries(Object.entries(f).filter(([, v]) => v)) as Record<string, string>)}

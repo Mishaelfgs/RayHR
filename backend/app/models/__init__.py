@@ -12,7 +12,7 @@ from app.models.governance import Approval, AuditEvent
 from app.models.identity import Permission, Role, User, role_permissions, user_roles
 from app.models.learning import Course, CourseAssignment
 from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHoliday
-from app.models.notification import Notification
+from app.models.notification import EmailMessage, Notification
 from app.models.organisation import Organisation
 from app.models.people import Department, EmergencyContact, Employee, EmployeeEvent, Position
 from app.models.performance import (
@@ -31,6 +31,7 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "EmailMessage",
     "Workflow",
     "WorkflowEvent",
     "WorkflowRun",

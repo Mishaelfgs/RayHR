@@ -198,3 +198,12 @@ class WorkflowStepStatus(enum.StrEnum):
     FAILED = "failed"
     WAITING = "waiting"
     STOPPED = "stopped"
+
+
+class EmailStatus(enum.StrEnum):
+    QUEUED = "queued"
+    SENDING = "sending"
+    SENT = "sent"
+    LOGGED = "logged"  # written to the worker log in development, not delivered
+    FAILED = "failed"
+    SKIPPED = "skipped"  # email delivery isn't configured

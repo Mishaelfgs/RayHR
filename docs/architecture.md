@@ -214,6 +214,35 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 - **Honest status.** New workflows start switched off. The Studio warns when runs are
   due but no worker has picked them up, rather than implying work is happening.
 
+## Email guardrails (Phase 4)
+- **A copy, not a channel of its own.** An email is only ever a copy of an in-app
+  notification that business logic already created: approval requests and decisions,
+  workflow failure alerts, and workflow notify steps set to email. Nothing decides
+  anything because of an email.
+- **Outbox, then send.** The email is rendered into `email_messages` in the same
+  transaction as the change, so a rolled-back change sends nothing. The worker claims
+  due emails with `SKIP LOCKED` and a lease and talks to SMTP outside any transaction.
+  Delivery is **at least once**: if the worker dies after the mail server accepted a
+  message but before recording it, the message is sent again when the lease expires.
+- **Retries.** Connection errors, timeouts, 4xx answers and refused logins are retried
+  after 1, 5, 15 and 60 minutes, five attempts in all; 5xx rejections (e.g. unknown
+  mailbox) fail at once. HR can retry failed emails from the delivery log.
+- **Minimal content.** Emails carry the notification's title and short text and a link
+  back to RayHR; details such as a leave reason stay in RayHR, behind its permissions.
+  Only links to RayHR pages are included. Header values have line breaks removed, so
+  notification text can't add headers.
+- **Preferences.** Each person can switch email copies off in Settings; a test email
+  they ask for themselves is the only exception.
+- **Honest status.** Without `RAYHR_SMTP_HOST` and `RAYHR_EMAIL_FROM` emails are
+  recorded as *not sent* with the reason, and the UI says email isn't set up. The `log`
+  backend (development) records emails as *logged only*, never as sent, and is refused
+  in production, as is an unencrypted connection to a remote server.
+- **Secrets.** The SMTP password is read from the environment, held as a secret value
+  and never returned by the API; `/email/status` reports only the mode.
+- **Who can see what.** The delivery log (recipients, subjects, status, errors, not
+  bodies) needs `workflows.read`; retrying needs `workflows.manage`. Email rows are
+  tenant-scoped with RLS like everything else.
+
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
 identity is snapshotted (id plus label) instead of foreign-keyed, so records never need

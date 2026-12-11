@@ -5,9 +5,15 @@ from app.api.deps import CSRF_HEADER, Principal, get_principal
 from app.core.config import get_settings
 from app.core.rate_limit import SlidingWindowLimiter
 from app.database.session import system_session
-from app.models import Organisation
+from app.models import Organisation, User
 from app.models.enums import ActorType
-from app.schemas.auth import CurrentUser, LoginRequest, OrganisationSummary, RoleSummary
+from app.schemas.auth import (
+    CurrentUser,
+    LoginRequest,
+    OrganisationSummary,
+    PreferencesInput,
+    RoleSummary,
+)
 from app.services import audit
 from app.services.audit import Actor
 from app.services.auth import InvalidCredentials, authenticate, normalise_email
@@ -27,6 +33,7 @@ def _current_user(principal: Principal, db: Session) -> CurrentUser:
         organisation=OrganisationSummary.model_validate(org),
         roles=[RoleSummary.model_validate(r) for r in user.roles],
         permissions=sorted(principal.permissions),
+        email_notifications=user.email_notifications,
     )
 
 
@@ -87,3 +94,20 @@ def logout_everywhere(request: Request, response: Response,
 @router.get("/me", response_model=CurrentUser)
 def me(request: Request, principal: Principal = Depends(get_principal)) -> CurrentUser:
     return _current_user(principal, request.state.db)
+
+
+@router.put("/me/preferences", response_model=CurrentUser)
+def update_preferences(data: PreferencesInput, request: Request,
+                       principal: Principal = Depends(get_principal)) -> CurrentUser:
+    db = request.state.db
+    user = db.get(User, principal.user.id)
+    if user.email_notifications != data.email_notifications:
+        user.email_notifications = data.email_notifications
+        audit.record(db, principal.actor, action="user.preferences_updated", category="security",
+                     entity_type="user", entity_id=user.id,
+                     summary="Email notifications switched "
+                             + ("on" if data.email_notifications else "off"))
+        db.commit()
+        db.refresh(user)
+    principal.user = user
+    return _current_user(principal, db)

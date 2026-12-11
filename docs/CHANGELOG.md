@@ -2,6 +2,38 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.9.0] - 2026-12-11 - Phase 4 (part 2): Email delivery
+
+### Added
+- **Email outbox and SMTP sender:** approval requests (to the assignee), approval
+  decisions (to the requester), workflow failure alerts and workflow notify steps with
+  "Also send by email" are queued in `email_messages` and sent by the worker over SMTP
+  (STARTTLS, SSL or plain for a local relay), with retries after 1, 5, 15 and 60
+  minutes and immediate failure on permanent rejections. Delivery is at least once.
+- **Settings:** a Notifications card where each person switches email copies on or off
+  (`PUT /auth/me/preferences`), sees whether email is set up and, for HR managers and
+  admins, sends themselves a test email (`POST /email/test`).
+- **Automation Studio › Email:** the delivery log (`GET /email/messages`) with status,
+  attempts and errors, retry for failed emails (`POST /email/messages/{id}/retry`), and
+  a banner when email isn't set up. The Command Centre panel shows emails sent and
+  failed in the last 7 days.
+- `GET /email/status` reports the mode (`smtp`, `log` or `not_configured`) without
+  exposing server details.
+- Settings `RAYHR_EMAIL_BACKEND`, `RAYHR_SMTP_HOST`, `RAYHR_SMTP_PORT`,
+  `RAYHR_SMTP_SECURITY`, `RAYHR_SMTP_USERNAME`, `RAYHR_SMTP_PASSWORD`,
+  `RAYHR_SMTP_TIMEOUT_SECONDS`, `RAYHR_EMAIL_FROM` and `RAYHR_APP_URL`; production
+  refuses the `log` backend and unencrypted SMTP to a remote host.
+- Migration `0009`: `email_messages` (with RLS) and `users.email_notifications`.
+- Tests against a real local SMTP server (aiosmtpd, a dev dependency).
+
+### Changed
+- The "Leave approved" and "Weekly approvals reminder" starter templates email their
+  notification.
+
+### Fixed
+- Starting a new workflow from an event template no longer crashes the builder
+  (templates now pick up the blank workflow's defaults, such as empty conditions).
+
 ## [0.8.0] - 2026-12-11 - Phase 4 (part 1): Workflow engine and Automation Studio
 
 ### Added

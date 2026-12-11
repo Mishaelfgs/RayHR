@@ -33,3 +33,8 @@ class CurrentUser(BaseModel):
     organisation: OrganisationSummary
     roles: list[RoleSummary]
     permissions: list[str]
+    email_notifications: bool
+
+
+class PreferencesInput(BaseModel):
+    email_notifications: bool

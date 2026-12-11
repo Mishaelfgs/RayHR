@@ -30,6 +30,7 @@ export interface CurrentUser {
   organisation: Organisation;
   roles: { key: string; name: string }[];
   permissions: string[];
+  email_notifications: boolean;
 }
 
 export interface DepartmentRef {
@@ -804,7 +805,7 @@ export interface WfRecipient {
 }
 
 export type WfStep =
-  | { type: "notify"; recipients: WfRecipient[]; title: string; body?: string | null; link?: string | null }
+  | { type: "notify"; recipients: WfRecipient[]; title: string; body?: string | null; link?: string | null; email?: boolean }
   | { type: "request_approval"; title: string; description?: string | null; approver: "manager" | "hr"; on_reject: "stop" | "continue" }
   | { type: "wait"; days: number; hours: number }
   | { type: "condition"; conditions: WfCondition[]; match: "all" | "any" };
@@ -907,4 +908,29 @@ export interface AutomationSummary {
   queued: number;
   next_scheduled_at: string | null;
   stalled: number;
+  email_mode: EmailMode;
+  emails_sent_7d: number;
+  emails_failed_7d: number;
+}
+
+export type EmailMode = "smtp" | "log" | "not_configured";
+export type EmailStatus = "queued" | "sending" | "sent" | "logged" | "failed" | "skipped";
+
+export interface EmailDeliveryStatus {
+  mode: EmailMode;
+  description: string;
+}
+
+export interface EmailMessage {
+  id: string;
+  user_id: string | null;
+  to_address: string;
+  subject: string;
+  category: string;
+  status: EmailStatus;
+  attempts: number;
+  next_attempt_at: string | null;
+  last_error: string | null;
+  sent_at: string | null;
+  created_at: string;
 }

@@ -35,6 +35,19 @@ class Settings(BaseSettings):
     # Automation worker: seconds between passes when there was nothing to do.
     worker_poll_seconds: float = 5.0
 
+    # Email. Unconfigured (no SMTP host or sender) means emails are recorded as not sent.
+    # "log" writes emails to the worker log instead of sending them: development only.
+    email_backend: Literal["smtp", "log"] = "smtp"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_timeout_seconds: float = 15.0
+    email_from: str | None = None  # e.g. "RayHR <hr-notifications@example.com>"
+    # Public address of the web app, used for links in emails.
+    app_url: str = "http://localhost:3000"
+
     # CORS: the frontend normally proxies /api through Next.js, so this is only for
     # direct browser access during development.
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
@@ -55,6 +68,17 @@ class Settings(BaseSettings):
             raise RuntimeError("RAYHR_JWT_SECRET must be set to a strong value in production")
         if not self.auth_cookie_secure:
             raise RuntimeError("RAYHR_AUTH_COOKIE_SECURE must be true in production")
+        if self.email_backend == "log":
+            raise RuntimeError("RAYHR_EMAIL_BACKEND=log is for development; use smtp")
+        if self.smtp_host and self.smtp_security == "none" and \
+                self.smtp_host not in ("localhost", "127.0.0.1"):
+            raise RuntimeError("RAYHR_SMTP_SECURITY=none is only allowed for a local relay")
+
+    @property
+    def email_mode(self) -> Literal["smtp", "log", "not_configured"]:
+        if self.email_backend == "log":
+            return "log"
+        return "smtp" if self.smtp_host and self.email_from else "not_configured"
 
 
 @lru_cache

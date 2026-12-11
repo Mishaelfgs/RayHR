@@ -50,6 +50,7 @@ from app.models.enums import (
     WorkflowTrigger,
 )
 from app.services import audit, notifications
+from app.services import email as email_service
 from app.services.attendance import org_tz
 from app.services.audit import Actor
 
@@ -289,7 +290,7 @@ def _step_notify(db: Session, run: WorkflowRun, step: dict, values: dict) -> Don
         notifications.notify(db, organisation_id=run.organisation_id, user_id=u.id,
                              category="workflow", title=title,
                              body=render(step.get("body"), values) or None,
-                             link=step.get("link") or None)
+                             link=step.get("link") or None, email=bool(step.get("email")))
     note = f" ({'; '.join(gaps)})" if gaps else ""
     if not users:
         return Done(f"No one to notify{note}", {"recipients": 0})
@@ -373,7 +374,8 @@ def _alert_failure(db: Session, run: WorkflowRun) -> None:
         notifications.notify(
             db, organisation_id=run.organisation_id, user_id=u.id, category="workflow",
             title=f"Workflow failed: {wf.name}", body=run.last_error,
-            link=f"/automation?tab=runs&run={run.id}", severity=NotificationSeverity.WARNING)
+            link=f"/automation?tab=runs&run={run.id}", severity=NotificationSeverity.WARNING,
+            email=True)
 
 
 def _record(db: Session, run: WorkflowRun, index: int, step: dict, status: WorkflowStepStatus,
@@ -500,10 +502,14 @@ def execute_due(now: datetime, limit: int = 20) -> int:
 
 
 def tick(now: datetime | None = None) -> dict[str, int]:
-    """One pass of the worker: events → runs, schedules → runs, then execute due runs."""
+    """One pass of the worker: events → runs, schedules → runs, execute due runs, then
+    send due emails (including any the runs just queued)."""
     now = now or now_utc()
-    return {"events": dispatch_events(now), "scheduled": schedule_due(now),
-            "executed": execute_due(now)}
+    result = {"events": dispatch_events(now), "scheduled": schedule_due(now),
+              "executed": execute_due(now)}
+    # A fresh clock, so emails queued by the runs above go out in this same tick.
+    result["emails"] = email_service.deliver_due(max(now, now_utc()))
+    return result
 
 
 # --- Approvals and cancellation ---------------------------------------------------------
