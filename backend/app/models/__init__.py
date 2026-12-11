@@ -6,6 +6,7 @@ from app.models.agents import (
     AgentPolicy,
     AgentRun,
     AgentStep,
+    ScreeningSummary,
 )
 from app.models.attendance import AttendanceCorrection, AttendanceRecord
 from app.models.automation import (
@@ -49,6 +50,7 @@ __all__ = [
     "AgentPolicy",
     "AgentRun",
     "AgentStep",
+    "ScreeningSummary",
     "ScheduledJobRun",
     "EmailMessage",
     "Workflow",

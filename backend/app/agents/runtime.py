@@ -68,18 +68,31 @@ class _Hooks(RunHooks[AgentContext]):
         c.agents_used.append(to_agent.name)
 
 
+def _config(workflow: str, guardrails: list, settings: ModelSettings) -> RunConfig:
+    s = get_settings()
+    return RunConfig(
+        model=_model(),
+        model_settings=settings,
+        output_guardrails=guardrails,
+        tracing_disabled=not s.ai_trace_export,
+        trace_include_sensitive_data=False,
+        workflow_name=workflow,
+    )
+
+
 def run(ctx: AgentContext, start: str, items: list) -> RunResult:
     s = get_settings()
     agents = registry.build(ctx.level)
     ctx.agent = start if start in agents else registry.ASSISTANT
     ctx.agents_used = [ctx.agent]
-    config = RunConfig(
-        model=_model(),
-        model_settings=ModelSettings(parallel_tool_calls=False),
-        output_guardrails=[registry.no_secrets],
-        tracing_disabled=not s.ai_trace_export,
-        trace_include_sensitive_data=False,
-        workflow_name="RayHR assistant",
-    )
+    config = _config("RayHR assistant", [registry.no_secrets],
+                     ModelSettings(parallel_tool_calls=False))
     return Runner.run_sync(agents[ctx.agent], items, context=ctx, max_turns=s.ai_max_turns,
                            hooks=_Hooks(), run_config=config)
+
+
+def run_once(agent: Agent, prompt: str, *, workflow: str, guardrails: list,
+             context: object = None) -> RunResult:
+    """One tool-less, structured answer (e.g. a screening summary). No conversation state."""
+    config = _config(workflow, guardrails, ModelSettings())
+    return Runner.run_sync(agent, prompt, context=context, max_turns=2, run_config=config)

@@ -8,7 +8,8 @@ the execution foundation and the agents are the reasoning layer on top of it. Pe
 in control of every sensitive decision.
 
 > **Status: Phases 1–4 are complete and Phase 5 (Agentic AI) is in progress: the AI
-> assistant with specialists, controlled tools, autonomy levels and oversight is live.**
+> assistant with specialists, controlled tools, autonomy levels and oversight is live, and
+> recruiters can ask for advisory screening summaries.**
 > Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
 > never sample data. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -23,7 +24,7 @@ in control of every sensitive decision.
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
 | Append-only audit trail (UPDATE, DELETE and TRUNCATE blocked by a database trigger) | ✅ tested |
 | Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |
-| AI assistant (OpenAI Agents SDK): an orchestrator that hands over to People, Time off, Learning, Performance and Recruitment specialists; read tools and prepared changes (request or cancel leave, enrol in a course) that run only through RayHR's services as the person asking; four autonomy levels by organisation and role; an output guardrail; run history with every tool call; oversight for admins without the conversation text; daily limits | ✅ tested against a scripted model; needs `RAYHR_OPENAI_API_KEY` to answer, and says so plainly without it |
+| AI assistant (OpenAI Agents SDK): an orchestrator that hands over to People, Time off, Learning, Performance and Recruitment specialists; read tools and prepared changes (request or cancel leave, enrol in a course) that run only through RayHR's services as the person asking; four autonomy levels by organisation and role; an output guardrail; run history with every tool call; oversight for admins without the conversation text; daily limits. Screening summaries for applications: evidence against each requirement, sent without the candidate's name or contacts, with guardrails against any recommendation, score or protected characteristic | ✅ tested against a scripted model; needs `RAYHR_OPENAI_API_KEY` to answer, and says so plainly without it |
 | People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
 | Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |
 | Termination through a high-risk approval: on approval, employment ends, sign-in is revoked and future leave is cancelled | ✅ tested |
@@ -35,7 +36,7 @@ in control of every sensitive decision.
 | Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested |
 | Scheduled HR jobs run by the worker: future-dated terminations end on the day after the last day, unused leave carries over each 1 January up to each type's limit and expires at its deadline; monthly leave accrual; job history with retry and failure alerts | ✅ tested |
 | Email delivery: approval requests and decisions, workflow failure alerts and workflow steps set to email are sent over SMTP by the worker, with retries, a delivery log in the Studio, a per-person on/off setting and a test email | ✅ tested against a local SMTP server; needs your SMTP settings to send |
-| Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing and AI screening are planned |
+| Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing is planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
 
 ## Repository layout
@@ -133,7 +134,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 130 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, recruitment, performance
+cd backend && uv run pytest                  # 138 tests: auth, RBAC, tenant isolation, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, automation, email, scheduled jobs, AI assistant, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```

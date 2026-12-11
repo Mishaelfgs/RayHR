@@ -19,8 +19,8 @@
   manager, HR manual records with reasons, and an absence report. Shift rotas, overtime
   rules and payroll export are later work.
 - ✅ **Recruitment:** requisition → approval → vacancy → candidate pipeline → hire,
-  which creates the employee record. AI screening (Phase 5) may summarise but never
-  rejects or hires. Job-board publishing and interview scheduling are later work.
+  which creates the employee record. AI screening summaries (Phase 5) describe the
+  evidence but never reject, rank or hire. Job-board publishing and interview scheduling are later work.
 - ✅ **Performance:** review cycles, goals with check-ins, and self → manager →
   acknowledgement reviews. Ratings are human-only. Calibration, 360 feedback and
   configurable review forms are later work.
@@ -56,6 +56,8 @@ delivered in Phase 4 as scheduled HR jobs.
   requests, cancellations and course enrolments prepared as proposals; autonomy levels by
   organisation and role; output guardrail; per-person limits; conversations, run history
   with every step, and oversight without conversation text.
+- ✅ **Screening summaries:** requirement-by-requirement evidence for an application,
+  sent without the candidate's name or contact details, with guardrails that withhold
+  any recommendation, score or mention of a protected characteristic. Advisory only.
 - Next: an evaluation suite (expected tools, refusals of human-only decisions, prompt
-  injection cases) run against the live model; recruitment screening summaries that never
-  decide; more tools as their safety is worked out.
+  injection cases) run against the live model; more tools as their safety is worked out.

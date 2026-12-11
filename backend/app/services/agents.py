@@ -32,6 +32,7 @@ from app.models import (
     AgentConversation,
     AgentPolicy,
     AgentRun,
+    ScreeningSummary,
     User,
 )
 from app.models.enums import (
@@ -110,13 +111,59 @@ def update_policy(db: Session, actor: Actor, *, enabled: bool, default_level: Au
     return get_policy(db, actor.organisation_id)
 
 
+# --- Usage --------------------------------------------------------------------------------
+
+def used_today(db: Session, user_id: uuid.UUID) -> int:
+    """AI requests in the last 24 hours: assistant turns and screening summaries share the
+    organisation's daily limit."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    runs = db.scalar(select(func.count()).select_from(AgentRun).where(
+        AgentRun.user_id == user_id, AgentRun.started_at >= since)) or 0
+    screenings = db.scalar(select(func.count()).select_from(ScreeningSummary).where(
+        ScreeningSummary.requested_by_user_id == user_id,
+        ScreeningSummary.created_at >= since)) or 0
+    return runs + screenings
+
+
+def check_available(db: Session, user: User, what: str) -> PolicyView:
+    """Shared gate for every AI feature: configured, switched on, within limits."""
+    if not runtime.configured():
+        raise ServiceUnavailableError(
+            f"{what} isn't available: RAYHR_OPENAI_API_KEY is not configured on the server. "
+            "Nothing is simulated.", code="ai_unavailable")
+    policy = get_policy(db, user.organisation_id)
+    if not policy.enabled:
+        raise PermissionDeniedError("AI features are switched off for your organisation")
+    if used_today(db, user.id) >= policy.daily_run_limit:
+        raise BusinessRuleError(f"You've reached your organisation's limit of "
+                                f"{policy.daily_run_limit} AI requests in 24 hours")
+    if not _minute_limiter.hit(str(user.id)):
+        raise BusinessRuleError("Too many requests in a minute; wait a moment and try again")
+    return policy
+
+
+def failure_message(exc: Exception, ref: uuid.UUID) -> str:
+    """A plain explanation of why a model call failed; details go to the log only."""
+    if isinstance(exc, MaxTurnsExceeded):
+        return ("The assistant took too many steps without an answer. Try a simpler or more "
+                "specific request.")
+    if isinstance(exc, (openai.APIConnectionError, openai.APITimeoutError)):
+        return "The AI provider couldn't be reached. Try again shortly."
+    if isinstance(exc, openai.APIStatusError):
+        log.warning("AI provider error %s on %s", exc.status_code, ref)
+        return f"The AI provider returned an error ({exc.status_code})."
+    if isinstance(exc, AgentsException):
+        log.warning("AI request %s failed: %s", ref, exc)
+        return "The AI couldn't complete this request."
+    log.exception("AI request %s failed unexpectedly", ref, exc_info=exc)
+    return "Something went wrong in RayHR. It has been logged; please try again."
+
+
 # --- Status -------------------------------------------------------------------------------
 
 def status(db: Session, user: User, permissions: frozenset[str]) -> dict:
     policy = get_policy(db, user.organisation_id)
-    since = datetime.now(UTC) - timedelta(days=1)
-    used = db.scalar(select(func.count()).select_from(AgentRun).where(
-        AgentRun.user_id == user.id, AgentRun.started_at >= since)) or 0
+    used = used_today(db, user.id)
     return {
         "configured": runtime.configured(), "enabled": policy.enabled,
         "can_use": "agents.use" in permissions, "level": level_for(policy, user),
@@ -134,24 +181,10 @@ def _title(instruction: str) -> str:
 
 def ask(db: Session, user: User, actor: Actor, permissions: frozenset[str],
         instruction: str, conversation_id: uuid.UUID | None) -> AgentRun:
-    if not runtime.configured():
-        raise ServiceUnavailableError(
-            "The AI assistant isn't set up: RAYHR_OPENAI_API_KEY is not configured on the "
-            "server. Nothing is simulated.", code="ai_unavailable")
-    policy = get_policy(db, actor.organisation_id)
-    if not policy.enabled:
-        raise PermissionDeniedError("The AI assistant is switched off for your organisation")
     instruction = instruction.strip()
     if not instruction:
         raise BusinessRuleError("Type a question or instruction")
-    since = datetime.now(UTC) - timedelta(days=1)
-    used = db.scalar(select(func.count()).select_from(AgentRun).where(
-        AgentRun.user_id == user.id, AgentRun.started_at >= since)) or 0
-    if used >= policy.daily_run_limit:
-        raise BusinessRuleError(f"You've reached your organisation's limit of "
-                                f"{policy.daily_run_limit} assistant requests in 24 hours")
-    if not _minute_limiter.hit(str(user.id)):
-        raise BusinessRuleError("Too many requests in a minute; wait a moment and try again")
+    policy = check_available(db, user, "The AI assistant")
 
     if conversation_id:
         conv = _own_conversation(db, user, conversation_id)
@@ -180,31 +213,9 @@ def ask(db: Session, user: User, actor: Actor, permissions: frozenset[str],
         return _finish(db, run, ctx, AgentRunStatus.BLOCKED,
                        answer="I can't show that answer: it looked like it contained a "
                               "password or key. Please ask in a different way.")
-    except MaxTurnsExceeded:
+    except Exception as exc:
         db.rollback()
-        return _finish(db, run, ctx, AgentRunStatus.FAILED,
-                       error="The assistant took too many steps without an answer. Try a "
-                             "simpler or more specific request.")
-    except (openai.APIConnectionError, openai.APITimeoutError):
-        db.rollback()
-        return _finish(db, run, ctx, AgentRunStatus.FAILED,
-                       error="The AI provider couldn't be reached. Try again shortly.")
-    except openai.APIStatusError as exc:
-        db.rollback()
-        log.warning("AI provider error %s on run %s", exc.status_code, run.id)
-        return _finish(db, run, ctx, AgentRunStatus.FAILED,
-                       error=f"The AI provider returned an error ({exc.status_code}).")
-    except AgentsException as exc:
-        db.rollback()
-        log.warning("Agent run %s failed: %s", run.id, exc)
-        return _finish(db, run, ctx, AgentRunStatus.FAILED,
-                       error="The assistant couldn't complete this request.")
-    except Exception:
-        db.rollback()
-        log.exception("Agent run %s failed unexpectedly", run.id)
-        return _finish(db, run, ctx, AgentRunStatus.FAILED,
-                       error="Something went wrong in RayHR while answering. It has been "
-                             "logged; please try again.")
+        return _finish(db, run, ctx, AgentRunStatus.FAILED, error=failure_message(exc, run.id))
 
     usage = result.context_wrapper.usage
     conv = db.get(AgentConversation, conv.id)
@@ -279,6 +290,11 @@ def summary(db: Session, org_id: uuid.UUID) -> dict:
         return db.scalar(select(func.count()).select_from(AgentAction).where(
             AgentAction.organisation_id == org_id, AgentAction.created_at >= week, *conds)) or 0
 
+    def screenings(*conds) -> int:  # noqa: ANN002
+        return db.scalar(select(func.count()).select_from(ScreeningSummary).where(
+            ScreeningSummary.organisation_id == org_id, ScreeningSummary.created_at >= week,
+            *conds)) or 0
+
     return {
         "configured": runtime.configured(),
         "enabled": get_policy(db, org_id).enabled,
@@ -288,6 +304,9 @@ def summary(db: Session, org_id: uuid.UUID) -> dict:
             AgentRun.organisation_id == org_id, AgentRun.started_at >= week)) or 0,
         "actions_proposed_7d": acts(),
         "actions_executed_7d": acts(AgentAction.status == AgentActionStatus.EXECUTED),
+        "screenings_7d": screenings(),
+        "screenings_incomplete_7d": screenings(
+            ScreeningSummary.status != AgentRunStatus.COMPLETED),
     }
 
 

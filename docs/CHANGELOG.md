@@ -2,6 +2,27 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.12.0] - 2026-12-11 - Phase 5 (part 2): AI screening summaries
+
+### Added
+- **Screening summaries** in the application drawer (`recruitment.manage` to ask; anyone
+  who can see the application can read them): an overview, each requirement marked
+  shown / partly shown / not shown / unclear with the evidence, relevant experience, what
+  isn't stated and questions to explore. Labelled advisory; shown as out of date when
+  the vacancy or the candidate's information changes.
+- The candidate's name, email, phone and profile link are never sent to the model, and
+  are masked in free text. Rejection reasons and other stage decisions aren't sent.
+- Output guardrails withhold summaries that recommend a decision, rate or score the
+  candidate, or mention a protected characteristic; the agent has no tools.
+- Each summary is recorded (`screening_summaries`, migration `0012`, with RLS), noted in
+  the application's history and audited without its content. It shares the
+  assistant's daily limit and on/off switch; the oversight page counts summaries.
+- API: `GET|POST /recruitment/applications/{id}/screening`.
+
+### Changed
+- The assistant's daily limit now counts screening summaries too; the limit message
+  says "AI requests".
+
 ## [0.11.0] - 2026-12-11 - Phase 5 (part 1): AI assistant
 
 ### Added

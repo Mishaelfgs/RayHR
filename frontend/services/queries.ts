@@ -83,6 +83,8 @@ import type {
   Workflow,
   WorkflowInput,
   WorkflowRun,
+  ScreeningOverview,
+  ScreeningSummary,
 } from "@/types/api";
 
 export const keys = {
@@ -547,6 +549,23 @@ export function useMoveApplication() {
     mutationFn: (v: { id: string; to_stage: ApplicationStage; note?: string | null }) =>
       api.post<Application>(`/recruitment/applications/${v.id}/move`, { to_stage: v.to_stage, note: v.note || null }),
     onSuccess: () => invalidateRecruitment(qc),
+  });
+}
+
+export const useScreening = (id: string) =>
+  useQuery({
+    queryKey: ["recruitment", "application", id, "screening"],
+    queryFn: () => api.get<ScreeningOverview>(`/recruitment/applications/${id}/screening`),
+  });
+
+export function useGenerateScreening() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<ScreeningSummary>(`/recruitment/applications/${id}/screening`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["recruitment", "application"] });
+      qc.invalidateQueries({ queryKey: ["agents"] });
+    },
   });
 }
 

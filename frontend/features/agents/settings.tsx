@@ -133,7 +133,7 @@ function SettingsForm({ policy, catalogue }: { policy: AgentPolicy; catalogue: A
           </div>
         </CardHeader>
         <div className="max-w-xs px-6">
-          <FormField label="Requests per person in 24 hours" htmlFor="agent-limit" hint="Between 1 and 1000">
+          <FormField label="AI requests per person in 24 hours" htmlFor="agent-limit" hint="Between 1 and 1000. Assistant requests and screening summaries both count.">
             <Input id="agent-limit" type="number" min={1} max={1000} value={limit} onChange={(e) => setLimit(e.target.value)} />
           </FormField>
         </div>

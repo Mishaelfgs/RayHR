@@ -18,6 +18,7 @@ import {
 import type { Application, ApplicationStage, Vacancy } from "@/types/api";
 import { CandidateSummary } from "./candidate-drawer";
 import { MOVE_LABEL, STAGE_LABEL, StageBadge } from "./labels";
+import { ScreeningPanel } from "./screening-panel";
 
 export function ApplicationDrawer({ applicationId, vacancy, onClose }: {
   applicationId: string | null; vacancy: Vacancy; onClose: () => void;
@@ -75,6 +76,7 @@ function ApplicationBody({ app, vacancy }: { app: Application; vacancy: Vacancy 
         {action === "hire" && <HireForm app={app} vacancy={vacancy} onDone={() => setAction(null)} />}
         {action && action !== "hire" && <MoveForm app={app} to={action} onDone={() => setAction(null)} />}
       </div>
+      <ScreeningPanel appId={app.id} />
       <NoteForm appId={app.id} />
       <History appId={app.id} />
     </div>
@@ -171,6 +173,8 @@ function History({ appId }: { appId: string }) {
             <li key={e.id} className="text-sm">
               {e.kind === "note" ? (
                 <p className="whitespace-pre-wrap">{e.note}</p>
+              ) : e.kind === "ai_summary" ? (
+                <p className="text-muted-foreground">AI screening summary requested (advisory)</p>
               ) : (
                 <p>
                   {e.from_stage ? <>{STAGE_LABEL[e.from_stage]} → </> : "Applied as "}

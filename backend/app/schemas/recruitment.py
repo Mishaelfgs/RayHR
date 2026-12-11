@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
@@ -266,3 +267,39 @@ class RecruitmentSummary(BaseModel):
     active_applications: int
     offers_out: int
     hires_this_year: int
+
+
+# --- AI screening summaries (advisory) -----------------------------------------------------
+
+class ScreeningRequirement(BaseModel):
+    requirement: str
+    evidence: Literal["shown", "partly_shown", "not_shown", "unclear"]
+    detail: str
+
+
+class ScreeningContent(BaseModel):
+    overview: str
+    requirements: list[ScreeningRequirement]
+    relevant_experience: list[str]
+    missing_information: list[str]
+    questions_to_explore: list[str]
+
+
+class ScreeningRead(BaseModel):
+    id: uuid.UUID
+    status: str
+    content: ScreeningContent | None
+    error: str | None
+    model: str | None
+    requested_by: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    out_of_date: bool
+
+
+class ScreeningOverview(BaseModel):
+    configured: bool
+    enabled: bool
+    can_generate: bool
+    has_information: bool
+    summaries: list[ScreeningRead]
