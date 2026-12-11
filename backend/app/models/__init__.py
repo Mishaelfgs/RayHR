@@ -1,6 +1,7 @@
 """ORM models. Importing this package registers every table on ``Base.metadata``."""
 
 from app.models.attendance import AttendanceCorrection, AttendanceRecord
+from app.models.automation import Workflow, WorkflowEvent, WorkflowRun, WorkflowStepRun
 from app.models.documents import (
     Document,
     DocumentAcknowledgement,
@@ -30,6 +31,10 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "Workflow",
+    "WorkflowEvent",
+    "WorkflowRun",
+    "WorkflowStepRun",
     "AttendanceCorrection",
     "AttendanceRecord",
     "Course",

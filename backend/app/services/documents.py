@@ -20,6 +20,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.automation.events import emit
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.models import (
     Document,
@@ -228,6 +229,9 @@ def _store(db: Session, actor: Actor, *, employee: Employee | None, title: str,
                           "filename": filename, "size_bytes": len(data), "sha256": doc.sha256,
                           "employee_id": str(employee.id) if employee else None})
     if visibility == V.COMPANY:
+        emit(db, actor, "document.published", subject_type="document", subject_id=doc.id,
+             extra={"document.title": doc.title, "document.category": category.value,
+                    "document.requires_acknowledgement": "yes" if requires_ack else "no"})
         if requires_ack:
             _notify_everyone(db, actor, f"Please read and acknowledge: {doc.title}")
     elif visibility != V.HR_ONLY and employee:

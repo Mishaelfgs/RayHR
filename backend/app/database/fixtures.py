@@ -696,6 +696,32 @@ def seed_documents(db, org: Organisation) -> bool:
     return True
 
 
+def seed_automation(db, org: Organisation) -> bool:
+    """Automation fixtures: the Studio's starter workflows, most switched on. No run
+    history is invented: runs appear when the worker processes real events. Idempotent."""
+    from app.automation.catalogue import TEMPLATES
+    from app.models import Workflow
+    from app.schemas.automation import WorkflowInput
+    from app.services import automation
+
+    if db.scalar(select(Workflow.id).where(Workflow.organisation_id == org.id).limit(1)):
+        return False
+    hr = db.scalar(select(User).where(User.organisation_id == org.id,
+                                      User.email.startswith("hr.manager@")))
+    if not hr:
+        return False
+    db.info["org_id"] = org.id
+    actor = Actor(ActorType.USER, hr.id, hr.full_name, org.id)
+    switched_off = {"Leaver checklist"}
+    for t in TEMPLATES:
+        data = WorkflowInput.model_validate(
+            t | {"description": t["description"] + " (Development fixture.)"})
+        wf = automation.create_workflow(db, actor, data)
+        if t["name"] not in switched_off:
+            automation.set_active(db, actor, wf.id, True)
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
@@ -711,6 +737,7 @@ def main() -> None:
                 added = seed_attendance(db, org) or added
                 added = seed_learning(db, org) or added
                 added = seed_documents(db, org) or added
+                added = seed_automation(db, org) or added
             print("Added missing fixtures to the existing development data." if added
                   else "Fixtures already present; nothing to do.")
             return
@@ -737,6 +764,7 @@ def main() -> None:
             seed_attendance(db, org)
             seed_learning(db, org)
             seed_documents(db, org)
+            seed_automation(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"

@@ -17,6 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.automation.events import emit
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.models import Course, CourseAssignment, Department, Employee, User
 from app.models.enums import ActorType, AssignmentSource, AssignmentStatus, EmploymentStatus
@@ -88,6 +89,12 @@ def _notify(db: Session, actor: Actor, employee_id: uuid.UUID, title: str,
     if user and user.id != actor.id:
         notifications.notify(db, organisation_id=actor.organisation_id, user_id=user.id,
                              category="learning", title=title, body=body, link="/learning")
+
+
+def _emit_completed(db: Session, actor: Actor, a: CourseAssignment) -> None:
+    emit(db, actor, "learning.completed", employee=a.employee, subject_type="course_assignment",
+         subject_id=a.id, extra={"course.title": a.course.title, "course.code": a.course.code,
+                                 "course.mandatory": "yes" if a.course.mandatory else "no"})
 
 
 def _manages(emp: Employee, me: uuid.UUID | None) -> bool:
@@ -397,6 +404,7 @@ def complete(db: Session, actor: Actor, permissions: frozenset[str], assignment_
     else:
         a.status = S.COMPLETED
         a.expires_on = expiry_for(a.course, a.completed_on)
+        _emit_completed(db, actor, a)
     audit.record(db, actor, action="learning.completed", category="learning",
                  summary=f"Reported completing {a.course.code} {a.course.title}"
                          + (" (awaiting verification)"
@@ -432,6 +440,7 @@ def verify(db: Session, actor: Actor, permissions: frozenset[str], assignment_id
         a.status, a.verified_by_user_id, a.verified_at = S.COMPLETED, actor.id, _now()
         a.expires_on = expiry_for(a.course, a.completed_on)
         title = f"Completion confirmed: {a.course.title}"
+        _emit_completed(db, actor, a)
     else:
         reported = a.completed_on
         a.status, a.completed_on, a.submitted_at = S.IN_PROGRESS, None, None
@@ -509,6 +518,7 @@ def record_completion(db: Session, actor: Actor, data: RecordCompletionInput) ->
                  details={"completed_on": data.completed_on.isoformat(), "note": a.completion_note,
                           "expires_on": a.expires_on.isoformat() if a.expires_on else None})
     _notify(db, actor, emp.id, f"Completion recorded: {course.title}")
+    _emit_completed(db, actor, a)
     db.commit()
     return a
 

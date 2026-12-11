@@ -175,3 +175,26 @@ class DocumentVisibility(enum.StrEnum):
 class DocumentSource(enum.StrEnum):
     UPLOAD = "upload"
     GENERATED = "generated"  # rendered from a template by HR
+
+
+class WorkflowTrigger(enum.StrEnum):
+    EVENT = "event"
+    SCHEDULE = "schedule"
+    MANUAL = "manual"
+
+
+class WorkflowRunStatus(enum.StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    WAITING = "waiting"
+    COMPLETED = "completed"
+    STOPPED = "stopped"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class WorkflowStepStatus(enum.StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    WAITING = "waiting"
+    STOPPED = "stopped"
