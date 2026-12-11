@@ -3,6 +3,7 @@
 from app.models.attendance import AttendanceCorrection, AttendanceRecord
 from app.models.governance import Approval, AuditEvent
 from app.models.identity import Permission, Role, User, role_permissions, user_roles
+from app.models.learning import Course, CourseAssignment
 from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHoliday
 from app.models.notification import Notification
 from app.models.organisation import Organisation
@@ -25,6 +26,8 @@ from app.models.recruitment import (
 __all__ = [
     "AttendanceCorrection",
     "AttendanceRecord",
+    "Course",
+    "CourseAssignment",
     "Goal",
     "GoalCheckIn",
     "PerformanceCycle",

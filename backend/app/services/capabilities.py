@@ -48,7 +48,9 @@ _MODULES = [
     ("performance", "Performance Management", "live", 3,
      "Review cycles, goals with check-ins, and self and manager reviews with human ratings. "
      "Calibration and 360 feedback are planned."),
-    ("learning", "Learning & Development", "planned", 3, "Programmes, courses and skills."),
+    ("learning", "Learning & Development", "live", 3,
+     "Course catalogue, assignments and self-enrolment, verified completions, certificate "
+     "expiry and mandatory-training compliance. Skills tracking is planned."),
     ("documents", "Documents", "planned", 3, "Secure storage, templates and generation."),
     ("automation", "Automation Studio", "planned", 4,
      "Durable workflows with triggers, approvals, retries and monitoring."),

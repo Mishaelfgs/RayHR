@@ -129,3 +129,25 @@ class CorrectionStatus(enum.StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
     CANCELLED = "cancelled"
+
+
+class CourseDelivery(enum.StrEnum):
+    ONLINE = "online"            # e-learning module
+    CLASSROOM = "classroom"      # in person
+    VIRTUAL = "virtual"          # live, remote
+    SELF_STUDY = "self_study"    # reading or practice
+    EXTERNAL = "external"        # run by an outside provider
+
+
+class AssignmentSource(enum.StrEnum):
+    SELF = "self"        # the employee enrolled
+    MANAGER = "manager"  # assigned by their line manager
+    HR = "hr"            # assigned or recorded by HR
+
+
+class AssignmentStatus(enum.StrEnum):
+    ASSIGNED = "assigned"
+    IN_PROGRESS = "in_progress"
+    AWAITING_VERIFICATION = "awaiting_verification"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"

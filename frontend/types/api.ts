@@ -615,3 +615,114 @@ export interface AbsenceReport {
 }
 
 export interface TimesInput { clock_in: string; clock_out: string; break_minutes: number }
+
+// ---- Learning -------------------------------------------------------------------------------
+
+export type CourseDelivery = "online" | "classroom" | "virtual" | "self_study" | "external";
+export type AssignmentSource = "self" | "manager" | "hr";
+export type AssignmentStatus = "assigned" | "in_progress" | "awaiting_verification" | "completed" | "cancelled";
+export type ComplianceState = "compliant" | "expiring" | "assigned" | "overdue" | "expired" | "missing";
+
+export interface CourseInput {
+  title: string;
+  description: string | null;
+  category: string | null;
+  delivery: CourseDelivery;
+  provider: string | null;
+  url: string | null;
+  duration_minutes: number | null;
+  validity_months: number | null;
+  verification_required: boolean;
+  self_enrol: boolean;
+  mandatory: boolean;
+  mandatory_department_ids: string[];
+  due_days: number;
+}
+
+export interface Course extends CourseInput {
+  id: string;
+  code: string;
+  is_active: boolean;
+  created_at: string;
+  my_assignment_id: string | null;
+  my_status: AssignmentStatus | null;
+  can_enrol: boolean;
+  open_assignments: number;
+  completions: number;
+}
+
+export interface CourseMini {
+  id: string;
+  code: string;
+  title: string;
+  delivery: CourseDelivery;
+  duration_minutes: number | null;
+  validity_months: number | null;
+  verification_required: boolean;
+  url: string | null;
+  is_active: boolean;
+}
+
+export interface CourseAssignment {
+  id: string;
+  employee: PersonRef;
+  course: CourseMini;
+  source: AssignmentSource;
+  status: AssignmentStatus;
+  due_date: string | null;
+  note: string | null;
+  started_at: string | null;
+  submitted_at: string | null;
+  completed_on: string | null;
+  completion_note: string | null;
+  expires_on: string | null;
+  verified_at: string | null;
+  decision_note: string | null;
+  cancelled_reason: string | null;
+  created_at: string;
+  assigned_by: string | null;
+  verified_by: string | null;
+  overdue: boolean;
+  expired: boolean;
+  can_progress: boolean;
+  can_verify: boolean;
+  can_cancel: boolean;
+}
+
+export interface AssignResult {
+  created: CourseAssignment[];
+  skipped: { employee: PersonRef; reason: string }[];
+}
+
+export interface ComplianceItem {
+  employee: PersonRef;
+  state: ComplianceState;
+  due_date: string | null;
+  expires_on: string | null;
+  assignment_id: string | null;
+}
+
+export interface CourseCompliance {
+  course: CourseMini;
+  audience: number;
+  counts: Record<ComplianceState, number>;
+  items: ComplianceItem[];
+}
+
+export interface ComplianceReport {
+  today: string;
+  expiring_within_days: number;
+  courses: CourseCompliance[];
+}
+
+export interface LearningSummary {
+  today: string;
+  linked: boolean;
+  open: number;
+  overdue: number;
+  awaiting_verification: number;
+  completed: number;
+  expiring_soon: number;
+  team_to_verify: number;
+  team_overdue: number;
+}

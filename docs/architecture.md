@@ -144,6 +144,23 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
   and no approved leave, from an HR-set tracking start date, excluding today, holidays
   and anyone not currently active or onboarding. Line managers see direct reports only.
 
+## Learning guardrails (Phase 3)
+- **People report, people confirm.** Completion is reported by the person taking the
+  course, or recorded by HR (`learning.manage`) with evidence for learning done
+  elsewhere. Where a course asks for verification, the line manager or HR confirms it;
+  nobody verifies or records their own completion, and automated actors can do none of
+  this. A rejected completion goes back to in progress with the reason.
+- **Expiry is date arithmetic.** Completion date + the course's validity in months,
+  clamped to month end, fixed at the moment of completion. Editing a course later
+  doesn't rewrite existing expiry dates.
+- **Who assigns.** Line managers assign and withdraw only for their direct reports;
+  people withdraw only their own enrolments; HR can do either for anyone. One open
+  assignment per person and course is enforced by a partial unique index.
+- **Compliance is a report.** For each active mandatory course, active and onboarding
+  staff in its audience are up to date, expiring within 30 days, assigned, overdue,
+  expired or not assigned. Bulk assignment covers those who need it (the due date for an
+  expiring certificate is its expiry date) and asks HR to confirm first.
+
 ## Audit trail
 `audit_events` is append-only: a trigger rejects UPDATE, DELETE and TRUNCATE. Actor
 identity is snapshotted (id plus label) instead of foreign-keyed, so records never need

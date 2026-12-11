@@ -4,6 +4,7 @@ from app.api.v1 import (
     attendance,
     auth,
     governance,
+    learning,
     leave,
     people,
     performance,
@@ -21,6 +22,7 @@ api_router.include_router(leave.router)
 api_router.include_router(recruitment.router)
 api_router.include_router(performance.router)
 api_router.include_router(attendance.router)
+api_router.include_router(learning.router)
 api_router.include_router(governance.approvals_router)
 api_router.include_router(governance.activity_router)
 api_router.include_router(governance.notifications_router)
