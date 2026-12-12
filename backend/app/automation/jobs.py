@@ -15,7 +15,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, text
@@ -84,6 +84,16 @@ def _run_carry_over_expiry(db: Session, actor: Actor, today: date) -> tuple[str,
         f"{k} {v:g} days" for k, v in result["expired_days"].items()), result
 
 
+def _run_report_retention(db: Session, actor: Actor, today: date) -> tuple[str, dict]:
+    from app.services.reports import RETENTION_DAYS, expire
+    deleted = expire(db, actor.organisation_id, datetime.now(UTC))
+    db.commit()
+    if not deleted:
+        return "No report files had reached their deletion date", {"deleted": 0}
+    return (f"Deleted the files of {deleted} report run(s) older than {RETENTION_DAYS} days",
+            {"deleted": deleted})
+
+
 JOBS: dict[str, Job] = {j.key: j for j in [
     Job("terminations", "End employment after the last day",
         "Ends employment for people whose scheduled last day has passed: their status "
@@ -95,6 +105,10 @@ JOBS: dict[str, Job] = {j.key: j for j in [
     Job("leave_carry_over_expiry", "Expire unused carried-over leave",
         "Removes carried-over days not used by a leave type's deadline.",
         "On the 1st of every month", lambda d: f"{d:%Y-%m}", _run_carry_over_expiry),
+    Job("report_retention", "Delete expired report files",
+        "Deletes the files of report runs older than 30 days. The run stays in the history, "
+        "marked as expired.",
+        "Every day, just after midnight", lambda d: d.isoformat(), _run_report_retention),
 ]}
 
 

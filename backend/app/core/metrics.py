@@ -56,6 +56,9 @@ AI_RUNS = Counter(
     ["kind", "outcome"], registry=REGISTRY)
 AI_TOKENS = Counter(
     "rayhr_ai_tokens", "Tokens used by AI runs", ["direction"], registry=REGISTRY)
+REPORT_RUNS = Counter(
+    "rayhr_report_runs", "Reports produced, by how they started and their outcome",
+    ["trigger", "outcome"], registry=REGISTRY)
 
 # The worker is considered alive if it finished a pass this recently.
 WORKER_ALIVE_SECONDS = 120
