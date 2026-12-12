@@ -1,7 +1,7 @@
-"""Reports: the catalogue, previews, runs and downloads, and schedules.
+"""Reports: the catalogue, previews, runs and downloads, schedules and custom reports.
 
 Every endpoint needs ``reports.run``; each report also needs the permission that opens its
-data (services.report_catalogue).
+data (services.report_catalogue). A custom report needs what its standard report needs.
 """
 
 import uuid
@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.api.deps import Principal, require
 from app.schemas.reports import (
+    CustomReportInput,
+    CustomReportRead,
     Recipient,
     ReportDefinition,
     ReportPreview,
@@ -45,9 +47,11 @@ def run(payload: RunInput, request: Request, principal: Principal = Runner):
 
 @router.get("/runs", response_model=list[RunRead])
 def runs(request: Request, report_key: str | None = None, schedule_id: uuid.UUID | None = None,
+         custom_report_id: uuid.UUID | None = None,
          limit: int = Query(default=50, ge=1, le=200), principal: Principal = Runner):
     rows = svc.list_runs(request.state.db, principal.permissions, report_key=report_key,
-                         schedule_id=schedule_id, limit=limit)
+                         schedule_id=schedule_id, custom_report_id=custom_report_id,
+                         limit=limit)
     return [svc.read_run(r) for r in rows]
 
 
@@ -99,4 +103,42 @@ def update_schedule(schedule_id: uuid.UUID, payload: ScheduleInput, request: Req
 @router.delete("/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_schedule(schedule_id: uuid.UUID, request: Request, principal: Principal = Runner):
     svc.delete_schedule(request.state.db, principal.actor, principal.permissions, schedule_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Custom reports ------------------------------------------------------------------------
+
+@router.get("/custom", response_model=list[CustomReportRead])
+def custom_reports(request: Request, principal: Principal = Runner):
+    """Your own custom reports and those shared with you, for reports your role can run."""
+    db = request.state.db
+    return [svc.read_custom(db, c, principal.actor, principal.permissions)
+            for c in svc.list_custom(db, principal.actor, principal.permissions)]
+
+
+@router.post("/custom", response_model=CustomReportRead, status_code=status.HTTP_201_CREATED)
+def create_custom(payload: CustomReportInput, request: Request, principal: Principal = Runner):
+    db = request.state.db
+    c = svc.create_custom(db, principal.actor, principal.permissions, payload)
+    return svc.read_custom(db, c, principal.actor, principal.permissions)
+
+
+@router.get("/custom/{custom_id}", response_model=CustomReportRead)
+def get_custom(custom_id: uuid.UUID, request: Request, principal: Principal = Runner):
+    db = request.state.db
+    c = svc.get_custom(db, principal.actor, principal.permissions, custom_id)
+    return svc.read_custom(db, c, principal.actor, principal.permissions)
+
+
+@router.put("/custom/{custom_id}", response_model=CustomReportRead)
+def update_custom(custom_id: uuid.UUID, payload: CustomReportInput, request: Request,
+                  principal: Principal = Runner):
+    db = request.state.db
+    c = svc.update_custom(db, principal.actor, principal.permissions, custom_id, payload)
+    return svc.read_custom(db, c, principal.actor, principal.permissions)
+
+
+@router.delete("/custom/{custom_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_custom(custom_id: uuid.UUID, request: Request, principal: Principal = Runner):
+    svc.delete_custom(request.state.db, principal.actor, principal.permissions, custom_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

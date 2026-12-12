@@ -1448,7 +1448,53 @@ export interface ReportParams {
   include_former?: boolean;
 }
 
-export interface RunInput { report_key: string; format: ReportFormat; params: ReportParams }
+export interface RunInput {
+  report_key: string;
+  format: ReportFormat;
+  params: ReportParams;
+  /** Run a saved custom report. */
+  custom_report_id?: string | null;
+  /** Preview a custom report before it's saved. */
+  spec?: CustomSpec | null;
+}
+
+// Custom reports: a standard report's rows, narrowed and rearranged (report_builder).
+export type FilterOp =
+  | "is" | "is_not" | "contains" | "eq" | "ne" | "gt" | "ge" | "lt" | "le"
+  | "on_or_after" | "on_or_before" | "last_days" | "next_days" | "empty" | "not_empty";
+
+export interface ReportFilter { column: string; op: FilterOp; value?: string[] | string | number | null }
+export interface ReportSort { column: string; descending: boolean }
+export interface ReportGroup { column: string; by: "value" | "month" | "year" }
+export interface ReportTotal { column: string; fn: "sum" | "avg" | "min" | "max" }
+
+export interface CustomSpec {
+  columns: string[];
+  filters: ReportFilter[];
+  sort: ReportSort[];
+  group_by: ReportGroup[];
+  totals: ReportTotal[];
+}
+
+export interface CustomReportInput {
+  name: string;
+  description: string | null;
+  report_key: string;
+  spec: CustomSpec;
+  params: ReportParams;
+  shared: boolean;
+}
+
+export interface CustomReport extends CustomReportInput {
+  id: string;
+  report_name: string;
+  owner: NamedRef | null;
+  can_edit: boolean;
+  /** Schedules that run it; it can't be deleted while there are any. */
+  schedules: NamedRef[];
+  created_at: string;
+  updated_at: string;
+}
 
 export type ReportCell = string | number | null;
 
@@ -1485,6 +1531,7 @@ export interface ReportRun {
   created_at: string;
   expires_at: string | null;
   can_download: boolean;
+  custom_report: NamedRef | null;
 }
 
 export interface ReportRecipient { id: string; name: string; email: string }
@@ -1500,6 +1547,7 @@ export interface ScheduleInput {
   hour: number;
   recipient_user_ids: string[];
   is_active: boolean;
+  custom_report_id?: string | null;
 }
 
 export interface ReportSchedule {
@@ -1522,4 +1570,5 @@ export interface ReportSchedule {
   last_run_at: string | null;
   last_run: ReportRun | null;
   created_at: string;
+  custom_report: NamedRef | null;
 }

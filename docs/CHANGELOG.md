@@ -2,6 +2,60 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.26.0] - 2026-12-12 - Phase 6: custom reports
+
+People can now build their own reports from a standard report: keep the columns they
+need, filter and sort the rows, or count and total them by group, then save, share,
+run and schedule the result. A custom report can never show more than the report it's
+built on.
+
+### Added
+- **Report builder** (`/reports/builder`, or *Customise* on a standard report). Pick a
+  standard report, then either choose its columns and their order, or switch to
+  *Counts and totals* to group by up to two columns (dates by day, month or year) with
+  a row count and totals (sum, average, lowest, highest; earliest and latest for
+  dates). Up to 10 filters (text: is one of, is none of, contains; numbers: equals,
+  more or less than, at least, at most; dates: on or after, on or before, in the last
+  or next N days; any column: empty or not) and up to three sort columns. A live
+  preview shows your own data as you build; nothing is stored until you save.
+- **Saved custom reports.** A name, description, the standard report it's built on, its
+  definition and starting period and department. Private by default; *shared* makes it
+  visible to everyone who can run the standard report, who can run, schedule and copy
+  it. Only the owner changes or deletes it; if the owner's account is deactivated,
+  anyone it's shared with can take it over by editing it. Copying someone else's report
+  makes a private copy of your own.
+- **Run and schedule.** Custom reports appear on the Reports page above the standard
+  ones, run from the same dialog (CSV or Excel), are named in the history (which can be
+  filtered by custom report), and can be chosen in a schedule. Each run and scheduled
+  run uses the report as it is at that moment.
+- **API.** `GET/POST /api/v1/reports/custom`, `GET/PUT/DELETE
+  /api/v1/reports/custom/{id}`; `custom_report_id` (or an unsaved `spec` for previews) on
+  preview and run requests and on schedules; `custom_report_id` filter on the run list.
+- **Fixtures.** Two shared custom reports for the HR manager: *Annual leave still to
+  take* and *People per department*, labelled as development fixtures.
+
+### Security
+- The builder only filters, projects, groups and sorts the rows the standard report
+  already returns for the person running it, with that report's permission checks, so a
+  custom report can't reach a column, person or record the standard report doesn't. A
+  definition naming any other column is refused; the tests check that fields such as
+  date of birth, personal email, leave reasons, ratings and candidate details can't be
+  asked for, and that every column of a custom report matches the standard report.
+- Definitions are checked on save and again at every run. Limits: 40 columns, 10
+  filters, 50 values and 200 characters per filter, 3 sorts, 2 groupings, 10 totals.
+- Sums and averages are worked out in `Decimal` and rounded half-up to two places; the
+  builder never calculates anything a standard report doesn't already hold.
+- A schedule runs a custom report as its owner. If the report is no longer shared with
+  the owner, the schedule pauses with the reason. A custom report can't be deleted while
+  a schedule uses it; the dialog names the schedule. Creating, changing and deleting a
+  custom report are audited with its full definition (`reports.custom_created`,
+  `reports.custom_updated`, `reports.custom_deleted`), and runs record it.
+
+### Migration
+- `0022`: `custom_reports` (tenant-isolated with row-level security, unique name per
+  organisation), and `custom_report_id` on `report_runs` (kept as a record if the report
+  is deleted) and `report_schedules`.
+
 ## [0.25.0] - 2026-12-12 - Phase 6: text recognition for scanned documents
 
 Scanned PDFs and photographed or scanned images in the policy library can now be

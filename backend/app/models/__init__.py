@@ -55,10 +55,11 @@ from app.models.recruitment import (
     JobRequisition,
     Vacancy,
 )
-from app.models.reports import ReportFile, ReportRun, ReportSchedule
+from app.models.reports import CustomReport, ReportFile, ReportRun, ReportSchedule
 
 __all__ = [
     "AnalyticsBriefing",
+    "CustomReport",
     "ReportFile",
     "ReportRun",
     "ReportSchedule",

@@ -618,6 +618,22 @@ approval requests and decisions are all recorded.
   run in RayHR. Neither carries the file or any row of it; downloading needs a signed-in
   person with the permissions above. A failed run is stored with a generic reason (or
   the rule it broke) and the owner is told.
+- **Custom reports.** `custom_reports` holds a definition over one standard report:
+  columns, filters, sorting, groupings and totals (`schemas/reports.py: CustomSpec`).
+  `app/services/report_builder.py` applies it to the rows that report's builder returns
+  for the person running it, after the report's own permission checks, so it can only
+  leave out, filter, group or sort what that person could already download. Every
+  column a definition names must be one of the report's; anything else is refused on
+  save and again at run time (a report whose definition no longer fits fails with the
+  reason). Filters are ANDed; text compares ignoring case and blanks match only *empty*,
+  *is not* or *isn't equal to*. Groups are exact values; dates group by month or year.
+  Totals use `Decimal`, averages round half-up to two places, and sorting puts blanks
+  last. In summary mode the headcount report's own all-departments rows are left out,
+  so they aren't counted twice. A custom report is private to its owner or shared with
+  everyone who can run its standard report; only the owner edits it, unless the owner
+  is gone or inactive, when anyone it's shared with may take it over. Schedules and runs
+  point to it (`custom_report_id`); a schedule blocks its deletion, and a run keeps its
+  title and file if it's deleted.
 
 ## Honesty about capabilities
 `GET /api/v1/system/capabilities` describes which modules are live and whether AI is
@@ -778,4 +794,4 @@ daily by a Compose service built on the official `postgres` image.
 
 ## Planned evolution
 - **Phase 6 (continued):** approximate vector indexes if libraries grow past exact
-  search, and reports people define themselves from the same safe building blocks.
+  search.

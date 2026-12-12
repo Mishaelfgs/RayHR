@@ -10,7 +10,7 @@ in control of every sensitive decision.
 > **Status: all seven phases are complete: core HR, automation, the supervised AI
 > assistant with screening summaries and their evaluation suite, knowledge and
 > intelligence (the policy library with cited answers, workforce analytics with traceable
-> insights, and scheduled and exportable reports), and production readiness (user
+> insights, and scheduled and exportable reports, including custom ones), and production readiness (user
 > administration, rate limiting, single sign-on, observability, backups and a production
 > deployment).**
 > Features still to come are marked as planned in the table below and in
@@ -35,6 +35,7 @@ in control of every sensitive decision.
 | Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |
 | Workforce Intelligence: workforce, recruitment, leave, performance and learning analytics over 3 to 24 months, by department, against the previous period; groups under 5 people withheld; insights from fixed rules that show the figures behind them; optional AI briefings that cite those figures, with guardrails against unlisted numbers and decisions about people | ✅ tested; briefings need an AI provider key, the analytics don't |
 | Reports: employee list, headcount and turnover, leave taken, leave balances, unrecorded working days, mandatory training gaps, open vacancies and review progress as CSV or Excel; each only for people who can already see its data; preview, 30-day history with audited downloads; weekly or monthly schedules that send a link, never the data; no formulas in any file | ✅ tested |
+| Custom reports: built from a standard report with chosen columns, filters, sorting, groupings and totals and a live preview; private or shared; run, scheduled and copied like any report; never more than the report they're built on | ✅ tested |
 | AI assistant (OpenAI Agents SDK): an orchestrator that hands over to People, Time off, Learning, Performance, Recruitment and Policies specialists; read tools and prepared changes (request or cancel leave, enrol in a course) that run only through RayHR's services as the person asking; four autonomy levels by organisation and role; an output guardrail; run history with every tool call; oversight for admins without the conversation text; daily limits. Screening summaries for applications: evidence against each requirement, sent without the candidate's name or contacts, with guardrails against any recommendation, score or protected characteristic | ✅ tested against a scripted model; needs an AI provider key (`RAYHR_AI_API_KEY`: OpenAI, or Gemini's free tier) to answer, and says so plainly without it |
 | People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
 | Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |
@@ -146,14 +147,14 @@ The fixture loader creates two organisations flagged as fixtures. The UI shows a
 
 `admin@contoso.test` belongs to a second tenant, so you can check isolation by hand.
 Each Northwind account is linked to an employee record so leave
-self-service works. The loader also adds leave types and England & Wales bank holidays
-for 2026–27. Running it again on an existing database only adds what is missing.
+self-service works. The loader also adds leave types, England & Wales bank holidays
+for 2026–27 and two shared custom reports owned by `hr.manager@`. Running it again on an existing database only adds what is missing.
 The password is `RayHR-dev-2026!` unless `RAYHR_SEED_PASSWORD` is set. The loader
 refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 297 tests: auth, SSO, user admin, RBAC, tenant isolation, rate limits and hardening, observability, backups, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, policy library and versions, text recognition, analytics, reports, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
+cd backend && uv run pytest                  # 307 tests: auth, SSO, user admin, RBAC, tenant isolation, rate limits and hardening, observability, backups, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, policy library and versions, text recognition, analytics, reports and custom reports, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```

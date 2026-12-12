@@ -10,36 +10,40 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { downloadUrl } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
 import { useReportPreview, useRunReport } from "@/services/queries";
-import type { ReportDefinition, ReportFormat, ReportParams, ReportPreview, ReportRun } from "@/types/api";
+import type { CustomReport, ReportDefinition, ReportFormat, ReportParams, ReportPreview, ReportRun } from "@/types/api";
 import { FORMAT_LABEL, formatCell } from "./labels";
 import { FormatPicker, ReportOptions, cleanParams, missingDates } from "./options";
 
-export function RunDialog({ report, onClose, onSchedule, onHistory }: {
-  report: ReportDefinition | null;
+/** A standard report, or a custom report together with the standard report it's built on. */
+export type RunTarget = { report: ReportDefinition; custom?: CustomReport };
+
+export function RunDialog({ target, onClose, onSchedule, onHistory }: {
+  target: RunTarget | null;
   onClose: () => void;
-  onSchedule: (report: ReportDefinition, params: ReportParams, format: ReportFormat) => void;
+  onSchedule: (target: RunTarget, params: ReportParams, format: ReportFormat) => void;
   onHistory: (runId: string) => void;
 }) {
   return (
-    <Dialog open={!!report} onOpenChange={(v) => !v && onClose()}>
+    <Dialog open={!!target} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
-        {report && <RunForm key={report.key} report={report} onSchedule={onSchedule} onHistory={onHistory} />}
+        {target && <RunForm key={target.custom?.id ?? target.report.key} target={target} onSchedule={onSchedule} onHistory={onHistory} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function RunForm({ report, onSchedule, onHistory }: {
-  report: ReportDefinition;
-  onSchedule: (report: ReportDefinition, params: ReportParams, format: ReportFormat) => void;
+function RunForm({ target, onSchedule, onHistory }: {
+  target: RunTarget;
+  onSchedule: (target: RunTarget, params: ReportParams, format: ReportFormat) => void;
   onHistory: (runId: string) => void;
 }) {
-  const [params, setParams] = useState<ReportParams>({ period: report.default_period });
+  const { report, custom } = target;
+  const [params, setParams] = useState<ReportParams>(custom ? { period: report.default_period, ...custom.params } : { period: report.default_period });
   const [format, setFormat] = useState<ReportFormat>("xlsx");
   const preview = useReportPreview();
   const run = useRunReport();
   const incomplete = missingDates(report, params);
-  const body = { report_key: report.key, format, params: cleanParams(report, params) };
+  const body = { report_key: report.key, format, params: cleanParams(report, params), custom_report_id: custom?.id ?? null };
 
   const change = (p: ReportParams) => { setParams(p); preview.reset(); run.reset(); };
 
@@ -49,22 +53,24 @@ function RunForm({ report, onSchedule, onHistory }: {
       run.mutate(body, { onSuccess: (r) => { if (r.can_download) startDownload(r); } });
     }}>
       <DialogHeader>
-        <DialogTitle>{report.name}</DialogTitle>
-        <DialogDescription>{report.description}</DialogDescription>
+        <DialogTitle>{custom?.name ?? report.name}</DialogTitle>
+        <DialogDescription>
+          {custom ? <>{custom.description ?? "A custom report."} Built on the {report.name.toLowerCase()} report, so it shows only what that report shows.</> : report.description}
+        </DialogDescription>
       </DialogHeader>
       <ReportOptions report={report} params={params} onChange={change} idPrefix="run" />
       <FormatPicker value={format} onChange={(f) => { setFormat(f); run.reset(); }} idPrefix="run" />
       <ul className="text-muted-foreground grid gap-1 text-xs">
         {report.notes.map((n) => <li key={n} className="flex gap-1.5"><Info className="mt-px size-3.5 shrink-0" />{n}</li>)}
         <li className="flex gap-1.5"><Info className="mt-px size-3.5 shrink-0" />
-          Running it keeps the file for 30 days in the report history, where anyone who could run this report can download it. Each download is recorded.
+          Running it keeps the file for 30 days in the report history, where anyone who could run {custom ? `the ${report.name.toLowerCase()} report` : "this report"} can download it. Each download is recorded.
         </li>
       </ul>
       <FormError message={preview.error?.message ?? run.error?.message} />
       {run.data && <Produced run={run.data} onHistory={onHistory} />}
       {preview.data && <PreviewTable key={preview.submittedAt} data={preview.data} />}
       <DialogFooter className="gap-2 sm:justify-between">
-        <Button type="button" variant="ghost" onClick={() => onSchedule(report, cleanParams(report, params), format)}>
+        <Button type="button" variant="ghost" onClick={() => onSchedule(target, cleanParams(report, params), format)}>
           <CalendarClock /> Schedule it
         </Button>
         <div className="flex flex-wrap gap-2">
@@ -104,7 +110,7 @@ function Produced({ run, onHistory }: { run: ReportRun; onHistory: (id: string) 
   );
 }
 
-function PreviewTable({ data }: { data: ReportPreview }) {
+export function PreviewTable({ data }: { data: ReportPreview }) {
   const [wide, setWide] = useState(false);
   const shown = data.rows.length;
   const period = data.period_start && data.period_end ? `${formatDate(data.period_start)} to ${formatDate(data.period_end)}` : `As of ${formatDate(data.as_of)}`;

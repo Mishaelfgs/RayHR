@@ -62,7 +62,7 @@ are the same, with your own domain.
   emailed; the command line prints them instead.
 
 ## Images
-Pushing a version tag (`v0.25.0`) runs the
+Pushing a version tag (`v0.26.0`) runs the
 [Release workflow](../.github/workflows/release.yml). It publishes
 `ghcr.io/mishaelfgs/rayhr-backend`, `-frontend` and `-backup`, tagged with the version
 and `major.minor`. The tag must match the version in `backend/pyproject.toml` and
@@ -86,7 +86,7 @@ and says whether text recognition works.
 ## First deployment
 1. **Get the release** on the server:
    ```bash
-   git clone --branch v0.25.0 https://github.com/Mishaelfgs/RayHR.git rayhr
+   git clone --branch v0.26.0 https://github.com/Mishaelfgs/RayHR.git rayhr
    ```
    ```bash
    cd rayhr/infrastructure/deployment
