@@ -153,6 +153,18 @@ def _check_features(settings: Settings, report: Report) -> None:
     else:
         report.add("ok", f"AI assistance is on ({settings.ai_model or 'default model'})")
 
+    from app.knowledge import ocr
+
+    works, message = ocr.self_test(settings.ocr_enabled, settings.ocr_languages)
+    if works:
+        report.add("ok", message)
+    elif not settings.ocr_enabled:
+        report.add("info", "Text recognition is off: scanned PDFs and images in the policy "
+                           "library can't be searched")
+    else:
+        report.add("warn", f"{message} Scanned PDFs and images in the policy library can't "
+                           "be searched until it works")
+
 
 def check(settings: Settings | None = None) -> Report:
     settings = settings or Settings()

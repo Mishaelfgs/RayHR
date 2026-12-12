@@ -2,21 +2,49 @@
 
 Runs alongside the API. Several workers can run at once; runs are leased, so each step
 executes on one worker only. Stop with Ctrl-C or SIGTERM; the current pass finishes first.
+
+Policy library documents are read on a thread of their own, because text recognition can
+spend minutes on a scan, and workflows, approvals and emails shouldn't wait for it.
 """
 
 import argparse
 import logging
 import signal
+import threading
 import time
 
 import app.services.automation  # noqa: F401 - registers the approval handler
+from app.automation.engine import now_utc as engine_now
 from app.automation.engine import tick
 from app.automation.heartbeat import Heartbeat
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.tracing import configure_tracing, tracer
+from app.services import knowledge
 
 log = logging.getLogger("rayhr.automation.worker")
+
+
+class DocumentReader(threading.Thread):
+    """Reads policy library documents, one lease at a time, until stopped."""
+
+    def __init__(self, interval: float) -> None:
+        super().__init__(name="policy-library-reader", daemon=True)
+        self.interval = interval
+        self.stopping = threading.Event()
+
+    def run(self) -> None:
+        while not self.stopping.is_set():
+            with tracer.start_as_current_span("worker.knowledge"):
+                try:
+                    done = knowledge.index_due(engine_now())
+                except Exception:  # noqa: BLE001 - keep reading; leases make it safe to retry
+                    log.exception("reading policy library documents failed")
+                    done = 0
+            if done:
+                log.info("policy library documents read", extra={"knowledge": done})
+            else:
+                self.stopping.wait(self.interval)
 
 
 def main() -> None:
@@ -28,10 +56,12 @@ def main() -> None:
     configure_tracing("rayhr-worker")
     heartbeat = Heartbeat()
     if args.once:
-        done = run_pass(heartbeat)
+        done = run_pass(heartbeat, read_documents=True)
         heartbeat.stop()
         log.info("worker pass", extra=done or {})
         return
+    reader = DocumentReader(settings.worker_poll_seconds)
+    reader.start()
     stopping = False
 
     def stop(*_: object) -> None:
@@ -50,14 +80,17 @@ def main() -> None:
             log.info("worker pass", extra=done)
         else:
             time.sleep(interval)
+    reader.stopping.set()
+    reader.join(timeout=30)  # a document still being read is read again after its lease
     heartbeat.stop()
 
 
-def run_pass(heartbeat: Heartbeat) -> dict[str, int] | None:
-    """One pass, traced and recorded in the heartbeat. ``None`` if it failed."""
+def run_pass(heartbeat: Heartbeat, *, read_documents: bool = False) -> dict[str, int] | None:
+    """One pass, traced and recorded in the heartbeat. ``None`` if it failed. Documents
+    are read here only in a single pass (--once); otherwise the reader thread reads them."""
     with tracer.start_as_current_span("worker.pass") as span:
         try:
-            done = tick()
+            done = tick(read_documents=read_documents)
         except Exception:  # noqa: BLE001 - keep the worker alive; the next pass retries
             log.exception("worker pass failed")
             heartbeat.beat(None)

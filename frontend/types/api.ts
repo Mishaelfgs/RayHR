@@ -791,6 +791,9 @@ export interface KnowledgeSource {
   detail: string | null;
   chunk_count: number;
   page_count: number | null;
+  /** Pages read by text recognition, and its mean confidence in their words (0-100). */
+  ocr_pages: number;
+  ocr_confidence: number | null;
   embedding_model: string | null;
   embedding_error: string | null;
   indexed_at: string | null;
@@ -814,6 +817,8 @@ export interface LibrarySummary {
   search_mode: "hybrid" | "keyword";
   embedding_model: string | null;
   ai_allowed: boolean;
+  /** Whether scanned PDFs and images can be read on this server, and if not why. */
+  ocr: { available: boolean; languages: string[]; reason: string | null };
 }
 
 export interface PolicyPassage {
@@ -825,6 +830,8 @@ export interface PolicyPassage {
   effective_from: string | null;
   /** The policy it belongs to (absent on answers from before policies had versions). */
   policy?: string;
+  /** Recognised from a scanned page, so a character can be misread. */
+  ocr?: boolean;
 }
 
 export interface PolicySearchResults {
@@ -832,7 +839,7 @@ export interface PolicySearchResults {
   mode: "hybrid" | "keyword";
   note: string | null;
   /** changes_on: a new version of the passage's policy takes effect then. */
-  hits: (PolicyPassage & { score: number; policy: string; changes_on: string | null })[];
+  hits: (PolicyPassage & { score: number; policy: string; changes_on: string | null; ocr: boolean })[];
 }
 
 export interface AgentCitation extends PolicyPassage {

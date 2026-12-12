@@ -27,8 +27,8 @@ from sqlalchemy.orm import Session, aliased
 
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.database.session import SessionLocal, system_session
-from app.knowledge import embeddings
-from app.knowledge.extract import Unreadable, extract, passages
+from app.knowledge import embeddings, ocr
+from app.knowledge.extract import Extracted, Unreadable, extract, passages
 from app.models import (
     AgentPolicy,
     Document,
@@ -48,7 +48,8 @@ log = logging.getLogger(__name__)
 
 S = KnowledgeStatus
 MAX_ATTEMPTS = 3
-LEASE = timedelta(minutes=10)        # a crashed worker's claim expires after this
+LEASE = timedelta(minutes=20)        # a crashed worker's claim expires after this (longer
+#                                      than text recognition may spend on a document)
 RETRY = timedelta(minutes=2)         # reading failed unexpectedly: try again after this
 EMBED_RETRY = timedelta(hours=1)     # the provider failed: keyword search meanwhile
 QUERY_TIMEOUT = 10.0                 # seconds to embed a search query before giving up
@@ -436,7 +437,14 @@ def summary(db: Session, actor: Actor) -> dict:
     return {"sources": sum(rows.values()), "policies": policies,
             **{s.value: rows.get(s, 0) for s in S},
             "search_mode": "hybrid" if model else "keyword", "embedding_model": model,
-            "ai_allowed": ai_allowed(db, actor.organisation_id)}
+            "ai_allowed": ai_allowed(db, actor.organisation_id),
+            "ocr": _ocr_status()}
+
+
+def _ocr_status() -> dict:
+    status = ocr.status()
+    return {"available": status.available, "languages": status.languages,
+            "reason": status.reason}
 
 
 # --- Versions taking effect (the daily job) ------------------------------------------------
@@ -547,45 +555,43 @@ def _system(org_id: uuid.UUID) -> Actor:
     return Actor.system(org_id, "Policy library")
 
 
-def _read(db: Session, src: KnowledgeSource, now: datetime) -> None:
-    """Read the document into passages. Caller holds the source's lock and commits."""
+def _store(db: Session, src: KnowledgeSource, title: str, read: Extracted | Unreadable,
+           now: datetime) -> None:
+    """Save what reading the document found. Caller holds the source's lock and commits."""
     actor = _system(src.organisation_id)
-    doc = src.document
-    data = db.scalar(select(DocumentContent.data).where(DocumentContent.document_id == doc.id))
-    title = doc.title
-    if doc.deleted_at is not None or data is None:
-        src.status, src.detail, src.next_attempt_at = S.FAILED, "The file is no longer " \
-            "available.", None
+    found = passages(read.blocks) if isinstance(read, Extracted) else []
+    if isinstance(read, Extracted) and not found:
+        read = Unreadable("No readable text was found.")
+    if isinstance(read, Unreadable):
         db.execute(delete(KnowledgeChunk).where(KnowledgeChunk.source_id == src.id))
-        src.chunk_count = 0
-        return
-    try:
-        blocks, pages = extract(data, doc.content_type)
-        found = passages(blocks)
-        if not found:
-            raise Unreadable("No readable text was found.")
-    except Unreadable as exc:
-        db.execute(delete(KnowledgeChunk).where(KnowledgeChunk.source_id == src.id))
-        src.status, src.detail, src.chunk_count = S.UNSUPPORTED, str(exc), 0
-        src.next_attempt_at, src.indexed_at = None, now
+        src.status, src.detail, src.chunk_count = S.UNSUPPORTED, str(read), 0
+        src.next_attempt_at, src.indexed_at, src.needs_ocr = None, now, read.needs_ocr
+        src.ocr_pages, src.ocr_confidence = 0, None
         audit.record(db, actor, action="knowledge.unsupported", category="documents",
                      summary=f"Couldn't read {title!r} for the policy library",
                      entity_type="knowledge_source", entity_id=src.id,
-                     details={"reason": str(exc)})
+                     details={"reason": str(read)})
         return
     db.execute(delete(KnowledgeChunk).where(KnowledgeChunk.source_id == src.id))
     db.add_all(KnowledgeChunk(organisation_id=src.organisation_id, source_id=src.id,
-                              ordinal=i, heading=p.heading, page=p.page, text=p.text)
+                              ordinal=i, heading=p.heading, page=p.page, text=p.text, ocr=p.ocr)
                for i, p in enumerate(found))
-    src.status, src.detail, src.attempts = S.READY, None, 0
-    src.chunk_count, src.page_count, src.indexed_at = len(found), pages, now
+    src.status, src.detail, src.attempts = S.READY, read.note, 0
+    src.chunk_count, src.page_count, src.indexed_at = len(found), read.pages, now
+    src.ocr_pages, src.ocr_confidence, src.needs_ocr = \
+        read.ocr_pages, read.ocr_confidence, read.needs_ocr
     src.embedding_model, src.embedding_error = None, None
     # Embeddings next, in their own step, if this organisation uses them.
     src.next_attempt_at = now if embedding_model(db, src.organisation_id) else None
+    recognised = f", {read.ocr_pages} of them recognised from scanned pages" \
+        if read.ocr_pages and read.pages else " recognised from an image" if read.ocr_pages \
+        else ""
     audit.record(db, actor, action="knowledge.indexed", category="documents",
-                 summary=f"Read {title!r} into {len(found)} searchable passages",
+                 summary=f"Read {title!r} into {len(found)} searchable passages{recognised}",
                  entity_type="knowledge_source", entity_id=src.id,
-                 details={"passages": len(found), "pages": pages})
+                 details={"passages": len(found), "pages": read.pages,
+                          "ocr_pages": read.ocr_pages, "ocr_confidence": read.ocr_confidence,
+                          "not_searched": read.note})
 
 
 def _embed(org_id: uuid.UUID, source_id: uuid.UUID, now: datetime) -> None:
@@ -637,33 +643,59 @@ def _embed(org_id: uuid.UUID, source_id: uuid.UUID, now: datetime) -> None:
         db.close()
 
 
+def _lock(db: Session, source_id: uuid.UUID) -> KnowledgeSource | None:
+    return db.scalar(select(KnowledgeSource).where(KnowledgeSource.id == source_id)
+                     .with_for_update(of=KnowledgeSource))
+
+
 def index_one(org_id: uuid.UUID, source_id: uuid.UUID, now: datetime) -> None:
+    """Read a leased source, then embed it if that's due.
+
+    Reading can take minutes when pages need text recognition, so the file is read with
+    no transaction open. The result is kept only if the source is still waiting for this
+    reading: removed, re-queued or re-leased meanwhile, it's dropped."""
     db = SessionLocal()
     db.info["org_id"] = org_id
     try:
-        src = db.scalar(select(KnowledgeSource).where(KnowledgeSource.id == source_id)
-                        .with_for_update(of=KnowledgeSource))
+        src = _lock(db, source_id)
         if not src:
             return
         if src.status == S.QUEUED:
             src.attempts += 1
-            try:
-                _read(db, src, now)
-                db.commit()
-            except Exception:  # noqa: BLE001 - recorded, and retried a few times
-                log.exception("reading a policy document failed", extra={"source": str(source_id)})
-                db.rollback()
-                src = db.scalar(select(KnowledgeSource).where(KnowledgeSource.id == source_id)
-                                .with_for_update(of=KnowledgeSource))
-                if src is None:
-                    return
-                if src.attempts >= MAX_ATTEMPTS:
-                    src.status, src.next_attempt_at = S.FAILED, None
-                    src.detail = "The document couldn't be read. Try again, or upload a new copy."
-                else:
-                    src.next_attempt_at = now + RETRY
+            lease, doc = src.next_attempt_at, src.document
+            data = db.scalar(select(DocumentContent.data)
+                             .where(DocumentContent.document_id == doc.id))
+            if doc.deleted_at is not None or data is None:
+                src.status, src.detail, src.next_attempt_at = S.FAILED, "The file is no " \
+                    "longer available.", None
+                db.execute(delete(KnowledgeChunk).where(KnowledgeChunk.source_id == src.id))
+                src.chunk_count = 0
                 db.commit()
                 return
+            title, content_type = doc.title, doc.content_type
+            db.commit()  # nothing is held while the document is read
+            try:
+                read: Extracted | Unreadable = extract(data, content_type)
+            except Unreadable as exc:
+                read = exc
+            except Exception:  # noqa: BLE001 - recorded, and retried a few times
+                log.exception("reading a policy document failed", extra={"source": str(source_id)})
+                src = _lock(db, source_id)
+                if src is not None and src.status == S.QUEUED and src.next_attempt_at == lease:
+                    if src.attempts >= MAX_ATTEMPTS:
+                        src.status, src.next_attempt_at = S.FAILED, None
+                        src.detail = "The document couldn't be read. Try again, or upload a " \
+                                     "new copy."
+                    else:
+                        src.next_attempt_at = now + RETRY
+                db.commit()
+                return
+            src = _lock(db, source_id)
+            if src is None or src.status != S.QUEUED or src.next_attempt_at != lease:
+                db.commit()  # this reading is out of date
+                return
+            _store(db, src, title, read, now)
+            db.commit()
         else:
             db.commit()
         if src.status == S.READY and src.next_attempt_at is not None:
@@ -672,7 +704,22 @@ def index_one(org_id: uuid.UUID, source_id: uuid.UUID, now: datetime) -> None:
         db.close()
 
 
+def queue_ocr(now: datetime) -> int:
+    """Once text recognition is available, read again the documents that waited for it."""
+    if not ocr.status().available:
+        return 0
+    with system_session() as db:
+        count = db.execute(text("""
+            UPDATE knowledge_sources SET status = 'queued', next_attempt_at = :now,
+                   attempts = 0, needs_ocr = false
+            WHERE needs_ocr AND status IN ('unsupported', 'ready')
+        """), {"now": now}).rowcount
+        db.commit()
+    return count
+
+
 def index_due(now: datetime, limit: int = 5) -> int:
+    queue_ocr(now)
     queue_embeddings(now)
     claimed = claim(now, limit)
     for source_id, org_id in claimed:
@@ -697,6 +744,7 @@ class Hit:
     score: float
     policy: str = ""
     changes_on: date | None = None  # a new version of the policy takes effect then
+    ocr: bool = False               # recognised from a scanned page: may contain misreadings
 
 
 @dataclass
@@ -781,13 +829,13 @@ def search(db: Session, org_id: uuid.UUID, query: str, *, limit: int = 6) -> Res
         select(KnowledgeChunk.id, KnowledgeChunk.heading, KnowledgeChunk.page,
                KnowledgeChunk.text, Document.id.label("document_id"), Document.title,
                KnowledgeSource.effective_from, KnowledgePolicy.name.label("policy"),
-               next_version.label("changes_on"))
+               next_version.label("changes_on"), KnowledgeChunk.ocr)
         .join(KnowledgeSource, KnowledgeSource.id == KnowledgeChunk.source_id)
         .join(Document, Document.id == KnowledgeSource.document_id)
         .join(KnowledgePolicy, KnowledgePolicy.id == KnowledgeSource.policy_id)
         .where(KnowledgeChunk.id.in_(best)))}
     hits = [Hit(c, rows[c].document_id, rows[c].title, rows[c].heading, rows[c].page,
                 rows[c].text, rows[c].effective_from, round(scores[c], 6), rows[c].policy,
-                rows[c].changes_on)
+                rows[c].changes_on, rows[c].ocr)
             for c in best if c in rows]
     return Results(hits, mode, note)

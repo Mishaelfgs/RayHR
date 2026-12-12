@@ -1,20 +1,26 @@
 """Reading a document's text and splitting it into passages that can be cited.
 
-PDF (with a text layer), Word (.docx) and plain-text files are read. Images, scanned
-PDFs and spreadsheets aren't: RayHR has no OCR, and says so instead of guessing.
-Everything here is deterministic and runs in the worker, never in a web request, with
-limits on pages, size and output so a hostile file can only fail.
+PDF, Word (.docx) and plain-text files are read directly. Scanned PDF pages (an image
+with no text layer) and PNG or JPEG images are read by text recognition on this server
+(see ``ocr``) when it's available; their passages are marked as recognised, and pages
+too unclear to trust aren't searched. Spreadsheets aren't read. Everything here runs in
+the worker, never in a web request, with limits on pages, size and output so a hostile
+file can only fail.
 """
 
 import io
 import re
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from xml.etree import ElementTree
+
+from app.core.config import get_settings
+from app.knowledge import ocr
 
 PDF = "application/pdf"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEXT = {"text/plain", "text/csv"}
+IMAGES = {"image/png", "image/jpeg"}
 
 MAX_PAGES = 500
 MAX_CHARS = 2_000_000           # extracted text kept from one document
@@ -23,6 +29,7 @@ MAX_PASSAGES = 2000
 TARGET = 1000                    # characters a passage aims for...
 HARD = 1600                      # ...and never exceeds
 MIN_TEXT = 40                    # fewer readable characters than this: nothing to search
+SCAN_TEXT = 25                   # a PDF page with less text than this and an image is a scan
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -33,7 +40,12 @@ _PAGE_NUMBER = re.compile(r"^(page\s+)?\d+(\s+(of|/)\s+\d+)?$", re.I)
 
 
 class Unreadable(Exception):
-    """The file has no text RayHR can read. The message says why, for HR to see."""
+    """The file has no text RayHR can read. The message says why, for HR to see.
+    needs_ocr: it could be read once text recognition is available here."""
+
+    def __init__(self, message: str, *, needs_ocr: bool = False) -> None:
+        super().__init__(message)
+        self.needs_ocr = needs_ocr
 
 
 @dataclass
@@ -41,6 +53,7 @@ class Block:
     text: str
     heading: bool = False
     page: int | None = None
+    ocr: bool = False        # recognised from an image of the page
 
 
 @dataclass
@@ -48,6 +61,19 @@ class Passage:
     text: str
     heading: str | None
     page: int | None
+    ocr: bool = False
+
+
+@dataclass
+class Extracted:
+    blocks: list[Block]
+    pages: int | None = None              # for PDFs
+    ocr_pages: int = 0                    # pages whose text was recognised from an image
+    ocr_confidence: int | None = None     # Tesseract's mean confidence in them, 0-100
+    note: str | None = None               # pages that aren't searched, for HR to see
+    needs_ocr: bool = False               # some pages wait for text recognition
+    tried_ocr: bool = False
+    scanned: list[int] = field(default_factory=list)
 
 
 def _clean(text: str) -> str:
@@ -105,7 +131,14 @@ def _lines_to_blocks(lines: list[str], page: int | None) -> list[Block]:
     return blocks
 
 
-def _pdf(data: bytes) -> tuple[list[Block], int]:
+def _has_image(page) -> bool:  # noqa: ANN001 - a pypdf page
+    try:
+        return len(page.images) > 0
+    except Exception:  # noqa: BLE001 - a damaged image list: treat the page as text
+        return False
+
+
+def _pdf(data: bytes) -> Extracted:
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
@@ -117,15 +150,18 @@ def _pdf(data: bytes) -> tuple[list[Block], int]:
         if pages > MAX_PAGES:
             raise Unreadable(f"The PDF has {pages} pages; the policy library reads up to "
                              f"{MAX_PAGES}.")
-        blocks: list[Block] = []
+        result = Extracted([], pages)
         total = 0
         for number, page in enumerate(reader.pages, start=1):
             text = page.extract_text() or ""
+            if len(text.strip()) < SCAN_TEXT and _has_image(page):
+                result.scanned.append(number)  # an image of the page: recognise it
+                continue
             total += len(text)
             if total > MAX_CHARS:
                 break
-            blocks += _lines_to_blocks(text.splitlines(), number)
-        return blocks, pages
+            result.blocks += _lines_to_blocks(text.splitlines(), number)
+        return result
     except Unreadable:
         raise
     except (PdfReadError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -177,23 +213,106 @@ def _text(data: bytes) -> list[Block]:
     return _lines_to_blocks(text[:MAX_CHARS].splitlines(), None)
 
 
-def extract(data: bytes, content_type: str) -> tuple[list[Block], int | None]:
-    """Blocks of text in reading order, and the page count for PDFs."""
-    pages = None
+def _pages(numbers: list[int]) -> str:
+    return f"page {numbers[0]}" if len(numbers) == 1 else \
+        "pages " + ", ".join(map(str, numbers[:-1])) + f" and {numbers[-1]}"
+
+
+def _recognised(texts: list[ocr.PageText], result: Extracted) -> list[ocr.PageText]:
+    """Keep the pages Tesseract is sure enough of; note the rest for HR."""
+    result.tried_ocr = True
+    minimum = get_settings().ocr_min_confidence
+    kept = [t for t in texts if t.words and t.confidence >= minimum]
+    unclear = [t for t in texts if t.words and t.confidence < minimum]
+    words = sum(t.words for t in kept)
+    if kept:
+        result.ocr_pages = len(kept)
+        result.ocr_confidence = round(sum(t.confidence * t.words for t in kept) / words)
+    for t in kept:
+        blocks = _lines_to_blocks(t.lines, t.page)
+        for b in blocks:
+            b.ocr = True
+        result.blocks += blocks
+    if unclear and kept or unclear and result.blocks:
+        pages = [t.page for t in unclear if t.page]
+        it, them = ("it isn't", "it") if len(pages) == 1 else ("they aren't", "them")
+        result.note = (f"Text recognition couldn't read {_pages(pages)} clearly enough, so "
+                       f"{it} searched. Upload a clearer scan to include {them}."
+                       if pages else None)
+    elif unclear:
+        sure = round(sum(t.confidence * t.words for t in unclear) /
+                     sum(t.words for t in unclear))
+        raise Unreadable(f"The scan is too unclear to read reliably (text recognition was "
+                         f"only {sure}% sure of its words). Upload a clearer scan, or a PDF "
+                         "exported from the original document.")
+    return kept
+
+
+def _recognise_pdf(data: bytes, result: Extracted) -> None:
+    scanned = result.scanned
+    status = ocr.status()
+    if not status.available:
+        result.needs_ocr = True
+        if sum(len(b.text) for b in result.blocks if not b.heading) < MIN_TEXT:
+            raise Unreadable(f"No readable text was found: this looks like a scanned PDF. "
+                             f"{status.reason} Upload a PDF exported from the original "
+                             "document, or ask your administrator to set up text "
+                             "recognition.", needs_ocr=True)
+        verb = "is a scan" if len(scanned) == 1 else "are scans"
+        result.note = (f"{_pages(scanned).capitalize()} {verb} and can't be searched yet. "
+                       f"{status.reason}")
+        return
+    limit = get_settings().ocr_max_pages
+    if len(scanned) > limit:
+        raise Unreadable(f"The PDF has {len(scanned)} scanned pages; text recognition reads "
+                         f"up to {limit} in one document. Split the scan, or upload a PDF "
+                         "exported from the original document.")
+    try:
+        texts = ocr.read_pdf_pages(data, scanned)
+    except ocr.OcrError as exc:
+        raise Unreadable(f"The scanned pages couldn't be read. {exc}") from None
+    _recognised(texts, result)
+    result.blocks.sort(key=lambda b: b.page or 0)  # stable: each page keeps its order
+
+
+def _image(data: bytes, content_type: str) -> Extracted:
+    status = ocr.status()
+    if not status.available:
+        raise Unreadable(f"Images are read by text recognition. {status.reason}",
+                         needs_ocr=True)
+    try:
+        text = ocr.read_image(data, content_type)
+    except ocr.OcrError as exc:
+        raise Unreadable(f"The image couldn't be read. {exc}") from None
+    result = Extracted([])
+    _recognised([text], result)
+    return result
+
+
+def extract(data: bytes, content_type: str) -> Extracted:
+    """Blocks of text in reading order, with the page count for PDFs and what text
+    recognition read."""
     if content_type == PDF:
-        blocks, pages = _pdf(data)
+        result = _pdf(data)
+        if result.scanned:
+            _recognise_pdf(data, result)
     elif content_type == DOCX:
-        blocks = _docx(data)
+        result = Extracted(_docx(data))
     elif content_type in TEXT:
-        blocks = _text(data)
+        result = Extracted(_text(data))
+    elif content_type in IMAGES:
+        result = _image(data, content_type)
     else:
-        raise Unreadable("RayHR reads text from PDF, Word (.docx) and text files. Images and "
-                         "spreadsheets can't be searched.")
-    if sum(len(b.text) for b in blocks if not b.heading) < MIN_TEXT:
-        raise Unreadable("No readable text was found. A scanned PDF is an image of text, "
-                         "which RayHR can't read: upload a PDF exported from the original "
-                         "document instead.")
-    return blocks, pages
+        raise Unreadable("RayHR reads text from PDF, Word (.docx) and text files, and from "
+                         "PNG and JPEG images. Spreadsheets can't be searched.")
+    if sum(len(b.text) for b in result.blocks if not b.heading) < MIN_TEXT:
+        if result.tried_ocr:
+            raise Unreadable("No readable text was found, even with text recognition. Upload "
+                             "a clearer scan, or a PDF exported from the original document.")
+        raise Unreadable("No readable text was found." + (
+            " Upload a PDF exported from the original document." if content_type == PDF
+            else ""))
+    return result
 
 
 def _pieces(text: str) -> list[str]:
@@ -225,11 +344,14 @@ def passages(blocks: list[Block]) -> list[Passage]:
     heading: str | None = None
     buf: list[str] = []
     page: int | None = None
+    recognised = False
 
     def flush() -> None:
+        nonlocal recognised
         if buf:
-            out.append(Passage("\n\n".join(buf), heading, page))
+            out.append(Passage("\n\n".join(buf), heading, page, recognised))
             buf.clear()
+        recognised = False
 
     for block in blocks:
         if block.heading:
@@ -242,6 +364,7 @@ def passages(blocks: list[Block]) -> list[Passage]:
             if not buf:
                 page = block.page
             buf.append(piece)
+            recognised = recognised or block.ocr
         if len(out) >= MAX_PASSAGES:
             break
     flush()

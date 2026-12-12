@@ -34,7 +34,10 @@ are the same, with your own domain.
   after it succeeds.
 - **`backend`** runs as two replicas by default (`RAYHR_API_REPLICAS`), one process
   each. They share rate limits through Redis.
-- **`worker`** runs workflows, scheduled HR jobs and email delivery. Run exactly one.
+- **`worker`** runs workflows, scheduled HR jobs and email delivery, and reads documents
+  added to the policy library. Scanned pages and images are read by text recognition
+  (Tesseract) inside the worker, on a thread of its own, so nothing is sent anywhere and
+  a long scan doesn't hold up emails or approvals. Run exactly one.
 - **`backup`** makes an encrypted backup every day (see [README › Backups](../README.md#backups)).
 - **Hardening:**
   - Application containers run as an unprivileged user with no Linux capabilities, no
@@ -59,7 +62,7 @@ are the same, with your own domain.
   emailed; the command line prints them instead.
 
 ## Images
-Pushing a version tag (`v0.24.0`) runs the
+Pushing a version tag (`v0.25.0`) runs the
 [Release workflow](../.github/workflows/release.yml). It publishes
 `ghcr.io/mishaelfgs/rayhr-backend`, `-frontend` and `-backup`, tagged with the version
 and `major.minor`. The tag must match the version in `backend/pyproject.toml` and
@@ -74,10 +77,16 @@ docker login ghcr.io -u <github-user>
 You can also build the images on the server from the checkout with
 `docker compose build`, tagged with any `RAYHR_VERSION` you like.
 
+The backend image reads English scans. For other languages, build it with Tesseract's
+codes, for example `docker compose build --build-arg OCR_LANGUAGES="eng fra" backend`,
+and set `RAYHR_OCR_LANGUAGES=eng+fra` in `.env`. The preflight
+(`docker compose run --rm --no-deps backend python -m app.manage check`) reads a test page
+and says whether text recognition works.
+
 ## First deployment
 1. **Get the release** on the server:
    ```bash
-   git clone --branch v0.24.0 https://github.com/Mishaelfgs/RayHR.git rayhr
+   git clone --branch v0.25.0 https://github.com/Mishaelfgs/RayHR.git rayhr
    ```
    ```bash
    cd rayhr/infrastructure/deployment
@@ -243,5 +252,6 @@ section), with the release it was taken from.
 | `backend` never becomes healthy | `docker compose logs migrate backend`, then the preflight. A database password containing `@`, `/` or `:` breaks the database URL: use hex. |
 | The stack refuses to start: "set in .env" | A required value is empty. The message names it. |
 | Emails aren't sent | `docker compose logs worker`, and Automation Studio › Email. Check `RAYHR_SMTP_*` and `RAYHR_EMAIL_FROM`; the worker needs outbound SMTP. |
+| Scanned documents in the policy library say they can't be read | The preflight's text recognition line. Recognition runs in the worker with a 64 MB `/tmp`; a page that takes over a minute, or a document over 10 minutes, is stopped and HR sees why. `RAYHR_OCR_MAX_PAGES` caps scanned pages per document (50). |
 | `/api/v1/health/ready` says `behind` | `migrate` hasn't run for this release: `docker compose up -d migrate`, then `docker compose logs migrate`. |
 | Sign-in limits hit everyone at once | Every request appears to come from one address: a load balancer or CDN in front of Caddy that isn't in `trusted_proxies`. |

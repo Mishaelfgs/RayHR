@@ -141,12 +141,12 @@ def test_worker_heartbeat(client, monkeypatch, make_tenant, login):
 
     before = alive()
     hb = Heartbeat()
-    monkeypatch.setattr(worker, "tick", lambda: {"events": 0, "emails": 2})
+    monkeypatch.setattr(worker, "tick", lambda **_: {"events": 0, "emails": 2})
     assert worker.run_pass(hb) == {"events": 0, "emails": 2}
     assert alive() == before + 1
     assert _value(_scrape(client), "rayhr_worker_last_pass_age_seconds") < 60
 
-    def crash():
+    def crash(**_):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(worker, "tick", crash)

@@ -44,6 +44,8 @@ class SourceRead(ORMModel):
     detail: str | None
     chunk_count: int
     page_count: int | None
+    ocr_pages: int                     # read by text recognition
+    ocr_confidence: int | None         # Tesseract's mean confidence in them, 0-100
     embedding_model: str | None
     embedding_error: str | None
     indexed_at: datetime | None
@@ -66,6 +68,13 @@ class PolicyRead(BaseModel):
     versions: list[SourceRead]         # in the order they take effect
 
 
+class OcrStatus(BaseModel):
+    """Whether scanned pages and images can be read on this server."""
+    available: bool
+    languages: list[str]
+    reason: str | None
+
+
 class LibrarySummary(BaseModel):
     sources: int
     policies: int
@@ -76,6 +85,7 @@ class LibrarySummary(BaseModel):
     search_mode: Literal["hybrid", "keyword"]
     embedding_model: str | None
     ai_allowed: bool
+    ocr: OcrStatus
 
 
 class SearchHit(BaseModel):
@@ -88,6 +98,7 @@ class SearchHit(BaseModel):
     score: float
     policy: str
     changes_on: date | None            # a new version of the policy takes effect then
+    ocr: bool                          # recognised from a scanned page
 
 
 class SearchResults(BaseModel):

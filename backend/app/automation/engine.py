@@ -503,18 +503,20 @@ def execute_due(now: datetime, limit: int = 20) -> int:
     return len(claimed)
 
 
-def tick(now: datetime | None = None) -> dict[str, int]:
+def tick(now: datetime | None = None, *, read_documents: bool = True) -> dict[str, int]:
     """One pass of the worker: events → runs, schedules → runs, execute due runs, the
     scheduled HR jobs (checked once a minute), scheduled reports, send due emails, then read
-    documents added to the policy library."""
+    documents added to the policy library (unless the worker reads them on a thread of their
+    own: see ``worker.DocumentReader``)."""
     now = now or now_utc()
-    phases = (("events", lambda: dispatch_events(now)), ("scheduled", lambda: schedule_due(now)),
+    phases = [("events", lambda: dispatch_events(now)), ("scheduled", lambda: schedule_due(now)),
               ("executed", lambda: execute_due(now)), ("jobs", lambda: jobs.run_due(now)),
               ("reports", lambda: reports.run_due(now)),
               # A fresh clock, so emails queued by the runs and jobs above go out in this
               # same tick.
-              ("emails", lambda: email_service.deliver_due(max(now, now_utc()))),
-              ("knowledge", lambda: knowledge.index_due(max(now, now_utc()))))
+              ("emails", lambda: email_service.deliver_due(max(now, now_utc())))]
+    if read_documents:
+        phases.append(("knowledge", lambda: knowledge.index_due(max(now, now_utc()))))
     result = {}
     for name, phase in phases:
         with tracer.start_as_current_span(f"worker.{name}"):

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import {
-  BookOpen, CalendarClock, Download, FileWarning, FolderInput, Library, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2,
+  BookOpen, CalendarClock, Download, FileWarning, FolderInput, Library, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, ScanText, Search,
+  Trash2,
 } from "lucide-react";
 
 import { EmptyState, ErrorState } from "@/components/common/states";
@@ -21,7 +22,7 @@ import {
   useAddToLibrary, useDocuments, useLibraryPolicies, useLibrarySummary, useMoveVersion, usePolicySearch, useReindexSource,
   useRemoveFromLibrary, useRenamePolicy, useSetEffectiveFrom,
 } from "@/services/queries";
-import type { KnowledgePolicy, KnowledgeSource, KnowledgeStatus, PolicyPassage } from "@/types/api";
+import type { KnowledgePolicy, KnowledgeSource, KnowledgeStatus, LibrarySummary, PolicyPassage } from "@/types/api";
 
 const STATUS: Record<KnowledgeStatus, { label: string; variant: "muted" | "success" | "warning" | "destructive" }> = {
   queued: { label: "Reading…", variant: "muted" },
@@ -35,6 +36,9 @@ export function passagePlace(p: PolicyPassage): string {
   const policy = p.policy && !p.title.toLowerCase().includes(p.policy.toLowerCase()) ? p.policy : null;
   return [policy, p.title, p.heading, p.page ? `page ${p.page}` : null].filter(Boolean).join(" · ");
 }
+
+/** Said under a passage recognised from a scanned page. */
+export const RECOGNISED_NOTE = "Recognised from a scanned page: check figures and dates against the document.";
 
 function Highlighted({ text, query }: { text: string; query: string }) {
   const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])];
@@ -102,9 +106,10 @@ function PolicySearch({ manage }: { manage: boolean }) {
                     </Button>
                   </div>
                   <p className="text-sm leading-relaxed whitespace-pre-line"><Highlighted text={h.text} query={data.query} /></p>
-                  {(h.effective_from || h.changes_on) && (
+                  {(h.effective_from || h.changes_on || h.ocr) && (
                     <p className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
                       {h.effective_from && <span>In effect from {formatDate(h.effective_from)}</span>}
+                      {h.ocr && <span className="inline-flex items-center gap-1"><ScanText className="size-3.5" /> {RECOGNISED_NOTE}</span>}
                       {h.changes_on && (
                         <span className="text-foreground inline-flex items-center gap-1">
                           <CalendarClock className="text-warning size-3.5" /> A new version of {h.policy} takes effect on {formatDate(h.changes_on)}
@@ -160,6 +165,7 @@ function LibrarySources() {
               : s.ai_allowed
                 ? " Searches by keywords. Set RAYHR_AI_EMBEDDING_MODEL to also search by meaning."
                 : " Searches by keywords: the AI is turned off for your organisation, so no document text is sent to the provider.")}
+            {s && ` ${scanSentence(s)}`}
           </CardDescription>
         </div>
         <Button size="sm" onClick={() => setDialog({ kind: "add" })}><Plus /> Add a document</Button>
@@ -170,11 +176,11 @@ function LibrarySources() {
         <ErrorState message={policies.error.message} onRetry={() => policies.refetch()} />
       ) : !list.length ? (
         <EmptyState icon={Library} title="The library is empty"
-                    description="Add the handbook and policies you've published as company documents. RayHR reads PDF, Word and text files." />
+                    description={`Add the handbook and policies you've published as company documents. RayHR reads PDF, Word and text files${s?.ocr.available ? ", and scans and images by text recognition" : ""}.`} />
       ) : (
         <ul className="divide-y border-t">{list.map((p) => <PolicyBlock key={p.id} policy={p} open={setDialog} />)}</ul>
       )}
-      <AddDialog open={dialog?.kind === "add"} preset={dialog?.kind === "add" ? dialog.policy : undefined} policies={list}
+      <AddDialog open={dialog?.kind === "add"} preset={dialog?.kind === "add" ? dialog.policy : undefined} policies={list} summary={s}
                  inLibrary={new Set(list.flatMap((p) => p.versions.map((v) => v.document_id)))} onClose={close} />
       <Dialog open={!!dialog && dialog.kind !== "add"} onOpenChange={(v) => !v && close()}>
         <DialogContent className="sm:max-w-md">
@@ -186,6 +192,20 @@ function LibrarySources() {
       </Dialog>
     </Card>
   );
+}
+
+/** How scans are read here, in a sentence. */
+function scanSentence(s: LibrarySummary): string {
+  return s.ocr.available
+    ? "Scanned PDFs and PNG or JPEG images are read by text recognition on this server, so nothing is sent anywhere."
+    : `Scanned PDFs and images can't be read yet. ${s.ocr.reason ?? ""}`.trim();
+}
+
+/** What text recognition read, for a version's details: "2 pages read from a scan, 94% confident". */
+function recognised(src: KnowledgeSource): string | null {
+  if (!src.ocr_pages) return null;
+  const what = src.page_count ? `${plural(src.ocr_pages, "page")} read from a scan` : "Read from an image";
+  return src.ocr_confidence != null ? `${what}, ${src.ocr_confidence}% confident` : what;
 }
 
 /** What HR needs to fix so the policy can be searched now, or after its next version comes in. */
@@ -253,6 +273,7 @@ function VersionRow({ src, policy, open }: { src: KnowledgePolicy["versions"][nu
     src.filename,
     src.status === "ready" ? plural(src.chunk_count, "passage") : null,
     src.page_count ? plural(src.page_count, "page") : null,
+    src.status === "ready" ? recognised(src) : null,
     src.indexed_at ? `Read ${formatDate(src.indexed_at)}` : null,
   ].filter(Boolean);
   return (
@@ -268,6 +289,7 @@ function VersionRow({ src, policy, open }: { src: KnowledgePolicy["versions"][nu
             <StateBadge src={src} />
             {showStatus && <Badge variant={status.variant}>{src.state === "scheduled" && src.status === "ready" ? "Read" : status.label}</Badge>}
             {src.state !== "superseded" && src.status === "ready" && src.embedding_model && <Badge variant="muted">Meaning search</Badge>}
+            {src.status === "ready" && src.ocr_pages > 0 && <Badge variant="muted"><ScanText /> Text recognition</Badge>}
           </p>
           <p className="text-muted-foreground text-xs">{meta.join(" · ")}</p>
           {src.detail && <p className="text-xs">{src.detail}</p>}
@@ -299,20 +321,22 @@ function VersionRow({ src, policy, open }: { src: KnowledgePolicy["versions"][nu
   );
 }
 
-function AddDialog({ open, preset, policies, inLibrary, onClose }: {
-  open: boolean; preset?: KnowledgePolicy; policies: KnowledgePolicy[]; inLibrary: Set<string>; onClose: () => void;
+function AddDialog({ open, preset, policies, summary, inLibrary, onClose }: {
+  open: boolean; preset?: KnowledgePolicy; policies: KnowledgePolicy[]; summary?: LibrarySummary; inLibrary: Set<string>;
+  onClose: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-lg">
-        {open && <AddForm key={preset?.id ?? "new"} preset={preset} policies={policies} inLibrary={inLibrary} onClose={onClose} />}
+        {open && <AddForm key={preset?.id ?? "new"} preset={preset} policies={policies} summary={summary} inLibrary={inLibrary}
+                          onClose={onClose} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function AddForm({ preset, policies, inLibrary, onClose }: {
-  preset?: KnowledgePolicy; policies: KnowledgePolicy[]; inLibrary: Set<string>; onClose: () => void;
+function AddForm({ preset, policies, summary, inLibrary, onClose }: {
+  preset?: KnowledgePolicy; policies: KnowledgePolicy[]; summary?: LibrarySummary; inLibrary: Set<string>; onClose: () => void;
 }) {
   const docs = useDocuments({ scope: "company" });
   const add = useAddToLibrary();
@@ -336,8 +360,8 @@ function AddForm({ preset, policies, inLibrary, onClose }: {
       <DialogHeader>
         <DialogTitle className="pr-6">{preset ? `New version of ${preset.name}` : "Add a document to the policy library"}</DialogTitle>
         <DialogDescription>
-          Everyone can search the library, so only company documents can be added. RayHR reads the text in the background;
-          scanned PDFs, images and spreadsheets can&apos;t be read.
+          Everyone can search the library, so only company documents can be added. RayHR reads the text in the background.
+          {summary && ` ${scanSentence(summary)}`} Spreadsheets can&apos;t be read.
         </DialogDescription>
       </DialogHeader>
       <FormField label="Company document" htmlFor="lib-doc" required>

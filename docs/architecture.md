@@ -462,10 +462,43 @@ approval requests and decisions are all recorded.
   XML only: no macros or external parts, and a file with a DTD is refused) and text files into passages of about 1,000
   characters that keep the heading they fall under and the page they start on. Limits
   on pages (500), extracted text (2 million characters), passages (2,000) and Word XML
-  size bound what a hostile file can cost. Password-protected PDFs, scans, images and
-  spreadsheets are marked *unsupported* with the reason; there is no OCR. A failure is
-  retried twice, then marked *failed*. Re-reading keeps the old passages searchable until
-  the new ones replace them in one transaction.
+  size bound what a hostile file can cost. Password-protected PDFs and spreadsheets are
+  marked *unsupported* with the reason. A failure is retried twice, then marked
+  *failed*. Re-reading keeps the old passages searchable until the new ones replace them
+  in one transaction.
+- **Reading on its own thread, with no lock held.** The worker reads documents on a
+  thread of its own (`DocumentReader`), so a long scan doesn't hold up emails,
+  approvals or scheduled jobs. A read takes a 20-minute lease on the source
+  (`next_attempt_at`) and commits; the file is read with no transaction or row lock
+  open; the result is stored only if the source is still queued under the same lease.
+  A document deleted, re-dated or re-queued meanwhile simply drops the stale result.
+- **Text recognition (OCR).** A PDF page with under 25 characters of text and an
+  embedded image is a scan, and PNG and JPEG files are images; both are read by
+  Tesseract (`app/knowledge/ocr.py`), with Poppler's `pdftoppm` rendering each scanned
+  page to a greyscale image about 280 dpi on an A4 page. Nothing is sent anywhere.
+  - *Layout.* Tesseract's blocks and paragraphs become the passages' paragraphs, except
+    that a line continuing an unfinished sentence in lower case stays with it.
+  - *Confidence.* Tesseract's word confidences are averaged, weighted by word length. A
+    page below `RAYHR_OCR_MIN_CONFIDENCE` (55) is left out and the library says which
+    pages and why; if no page is clear enough, the document is unreadable and HR is told
+    how sure recognition was. Guesswork is never searched.
+  - *Limits.* Tesseract and `pdftoppm` run as subprocesses with a minimal environment
+    (no `RAYHR_` settings or keys), one thread, a 2 GiB address-space and CPU limit via
+    `prlimit` where available, a timeout per page (60 s) and a budget per document
+    (600 s), and their images in a private temporary folder deleted page by page.
+    Running out of time marks the document unreadable with the reason (in practice a
+    heavily speckled copy, which Tesseract reads slowly). More
+    scanned pages than `RAYHR_OCR_MAX_PAGES` (50), or an image over 40 megapixels (read
+    from its header before decoding), is refused with the reason.
+  - *Marking.* Passages store `ocr`; the source stores how many pages were recognised
+    and the confidence. Search hits and citations carry `ocr`, the UI says to check
+    figures and dates against the document, and the assistant's passages carry
+    `recognised_from_scan` with an instruction that numbers may be misread.
+  - *Without OCR.* When Tesseract isn't installed, is turned off
+    (`RAYHR_OCR_ENABLED`) or lacks a configured language, a scan is marked unsupported
+    and `needs_ocr`, with the reason; a mixed PDF's typed pages are searched and the note
+    names the waiting pages. Once OCR works, the worker re-reads those documents once.
+    `manage check` reads a test page and reports whether recognition works.
 - **Storage.** `knowledge_sources` and `knowledge_chunks`, both under row-level security.
   Passages carry a generated `tsvector` (GIN index) and, optionally, a pgvector embedding
   of any dimension, tagged with the model that made it.
@@ -481,7 +514,8 @@ approval requests and decisions are all recorded.
   rather than a rule that no longer applies. Each hit carries its policy's name and
   `changes_on`, the date of the policy's next version. If the provider fails, search
   falls back to keywords and says so.
-- **What leaves RayHR.** Without an embedding model, nothing. With one, the worker sends
+- **What leaves RayHR.** Without an embedding model, nothing; text recognition runs on
+  the server and sends nothing either. With one, the worker sends
   each library document's passages to the provider once (audited as
   `knowledge.embedded`, with the model), and each search sends the query. A failure is
   retried hourly; keyword search works meanwhile.

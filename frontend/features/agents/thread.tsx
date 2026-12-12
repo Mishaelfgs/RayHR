@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, BookOpen, Bot, CircleAlert, Download, Loader2, ShieldAlert, User } from "lucide-react";
+import { ArrowUp, BookOpen, Bot, CircleAlert, Download, Loader2, ScanText, ShieldAlert, User } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { downloadUrl } from "@/lib/api";
 import { cn, formatDate } from "@/lib/utils";
-import { passagePlace } from "@/features/documents/library";
+import { RECOGNISED_NOTE, passagePlace } from "@/features/documents/library";
 import type { AgentCitation, AgentRun } from "@/types/api";
 import { AGENT_LABEL, ActionCard, AnswerText, StepTrail } from "./parts";
 
@@ -81,6 +81,9 @@ function Sources({ citations }: { citations: AgentCitation[] }) {
                 <span className="min-w-0 flex-1 truncate">{passagePlace(c)}</span>
               </summary>
               <p className="mt-2 leading-relaxed whitespace-pre-line">{c.text}</p>
+              {c.ocr && (
+                <p className="text-muted-foreground mt-2 flex items-center gap-1"><ScanText className="size-3 shrink-0" /> {RECOGNISED_NOTE}</p>
+              )}
               <div className="text-muted-foreground mt-2 flex flex-wrap items-center justify-between gap-2">
                 <span>{c.effective_from ? `In effect from ${formatDate(c.effective_from)}` : "From the policy library"}</span>
                 <a className="hover:text-foreground inline-flex items-center gap-1 underline-offset-2 hover:underline"
