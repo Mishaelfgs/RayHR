@@ -8,6 +8,7 @@ from app.models.agents import (
     AgentStep,
     ScreeningSummary,
 )
+from app.models.analytics import AnalyticsBriefing
 from app.models.attendance import AttendanceCorrection, AttendanceRecord
 from app.models.automation import (
     ScheduledJobRun,
@@ -56,6 +57,7 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "AnalyticsBriefing",
     "KnowledgeChunk",
     "KnowledgeSource",
     "BackupRun",

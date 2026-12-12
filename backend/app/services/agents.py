@@ -34,6 +34,7 @@ from app.models import (
     AgentConversation,
     AgentPolicy,
     AgentRun,
+    AnalyticsBriefing,
     ScreeningSummary,
     User,
 )
@@ -116,15 +117,18 @@ def update_policy(db: Session, actor: Actor, *, enabled: bool, default_level: Au
 # --- Usage --------------------------------------------------------------------------------
 
 def used_today(db: Session, user_id: uuid.UUID) -> int:
-    """AI requests in the last 24 hours: assistant turns and screening summaries share the
-    organisation's daily limit."""
+    """AI requests in the last 24 hours: assistant turns, screening summaries and workforce
+    briefings share the organisation's daily limit."""
     since = datetime.now(UTC) - timedelta(days=1)
     runs = db.scalar(select(func.count()).select_from(AgentRun).where(
         AgentRun.user_id == user_id, AgentRun.started_at >= since)) or 0
     screenings = db.scalar(select(func.count()).select_from(ScreeningSummary).where(
         ScreeningSummary.requested_by_user_id == user_id,
         ScreeningSummary.created_at >= since)) or 0
-    return runs + screenings
+    briefings = db.scalar(select(func.count()).select_from(AnalyticsBriefing).where(
+        AnalyticsBriefing.requested_by_user_id == user_id,
+        AnalyticsBriefing.created_at >= since)) or 0
+    return runs + screenings + briefings
 
 
 def check_available(db: Session, user: User, what: str) -> PolicyView:

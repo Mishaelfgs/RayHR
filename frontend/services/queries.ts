@@ -4,6 +4,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  Analytics,
+  Briefing,
+  BriefingOverview,
   LinkResult,
   SsoConfigInput,
   SsoOverview,
@@ -162,6 +165,38 @@ export const useEmployees = (params: EmployeeQuery) =>
 
 export const useEmployee = (id: string) =>
   useQuery({ queryKey: keys.employee(id), queryFn: () => api.get<EmployeeDetail>(`/employees/${id}`), enabled: !!id });
+
+// --- Workforce analytics ---------------------------------------------------------------------
+
+export type AnalyticsView = { months: number; department_id?: string };
+
+export const useAnalytics = (view: AnalyticsView, enabled = true) =>
+  useQuery({
+    queryKey: ["analytics", view.months, view.department_id ?? null],
+    queryFn: () => api.get<Analytics>("/analytics", view),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useBriefings = (view: AnalyticsView, enabled = true) =>
+  useQuery({
+    queryKey: ["analytics", "briefings", view.months, view.department_id ?? null],
+    queryFn: () => api.get<BriefingOverview>("/analytics/briefings", view),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export function useGenerateBriefing() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (view: AnalyticsView) =>
+      api.post<Briefing>("/analytics/briefings", { months: view.months, department_id: view.department_id ?? null }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["analytics", "briefings"] });
+      qc.invalidateQueries({ queryKey: ["agents"] });
+    },
+  });
+}
 
 export const useDepartments = () =>
   useQuery({ queryKey: keys.departments, queryFn: () => api.get<Department[]>("/departments") });

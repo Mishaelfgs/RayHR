@@ -57,7 +57,7 @@ export const NAV: NavGroup[] = [
     items: [
       { title: "Automation Studio", href: "/automation", icon: Workflow, capability: "automation", description: "Configure, run and monitor HR workflows." },
       { title: "AI Agents", href: "/agents", icon: Bot, capability: "agents", description: "Orchestrator and specialist agents, autonomy and run history." },
-      { title: "Workforce Intelligence", href: "/intelligence", icon: LineChart, capability: "intelligence", description: "Headcount, turnover, recruitment and skills analytics." },
+      { title: "Workforce Intelligence", href: "/intelligence", icon: LineChart, capability: "intelligence", description: "Turnover, hiring, leave, performance and training analytics with evidence." },
       { title: "Reports", href: "/reports", icon: BarChart3, capability: "reports", description: "Scheduled and on-demand workforce reports." },
     ],
   },

@@ -1,59 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BarChart3, Table2 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChartCard, ChartTooltip, axis, monthFmt, monthYearFmt, toMonthDate as toDate } from "@/components/charts/chart-kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DashboardSummary } from "@/types/api";
-
-const monthFmt = new Intl.DateTimeFormat("en-GB", { month: "short" });
-const monthYearFmt = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
-const toDate = (ym: string) => new Date(`${ym}-01T00:00:00`);
-
-const axis = { stroke: "var(--muted-foreground)", fontSize: 11, tickLine: false, axisLine: false } as const;
-
-function ChartTooltip({ active, payload, label, title }: {
-  active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string; title?: (l: string) => string;
-}) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-popover text-popover-foreground rounded-lg border px-3 py-2 text-xs shadow-lg">
-      <p className="mb-1 font-medium">{title ? title(String(label)) : label}</p>
-      {payload.map((p) => (
-        <p key={p.name} className="flex items-center gap-2">
-          <span className="size-2 rounded-full" style={{ background: p.color }} />
-          <span className="text-muted-foreground">{p.name}</span>
-          <span className="ml-auto pl-3 font-medium tabular-nums">{p.value}</span>
-        </p>
-      ))}
-    </div>
-  );
-}
-
-function ChartCard({
-  title, description, table, children, className,
-}: { title: string; description: string; table: React.ReactNode; children: React.ReactNode; className?: string }) {
-  const [asTable, setAsTable] = useState(false);
-  return (
-    <Card className={className}>
-      <CardHeader>
-        <div>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </div>
-        <Button variant="ghost" size="icon-sm" onClick={() => setAsTable((t) => !t)}
-                aria-label={asTable ? "Show chart" : "Show as table"} title={asTable ? "Show chart" : "Show as table"}>
-          {asTable ? <BarChart3 /> : <Table2 />}
-        </Button>
-      </CardHeader>
-      <CardContent className="pt-3">{asTable ? <div className="max-h-64 overflow-y-auto">{table}</div> : children}</CardContent>
-    </Card>
-  );
-}
 
 export function HeadcountTrend({ data }: { data?: DashboardSummary }) {
   if (!data) return <Skeleton className="h-[340px] rounded-xl" />;

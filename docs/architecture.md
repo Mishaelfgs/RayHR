@@ -477,6 +477,47 @@ approval requests and decisions are all recorded.
   passage is data: the assistant's reach is still the person's permissions and
   confirmable actions, and the evaluation suite plants one in the handbook.
 
+## Workforce analytics (Phase 6)
+- **Deterministic figures.** `app/services/analytics.py` works out every figure with SQL
+  or plain arithmetic, rounded half-up. Headcount is counted at each month end from hire
+  and termination dates. Turnover is exits divided by the average of those month-end
+  counts. People are counted in their current department. A period is 3, 6, 12 or 24
+  whole months ending today (organisation time zone), compared with the same length
+  before it.
+- **Who sees what.** `analytics.read` opens the page and its workforce section. Each
+  other section also needs the permission that already shows its records:
+  `recruitment.manage`, `leave.read_all`, `performance.manage` or `learning.manage`. A
+  section a person can't see is left out of the response, not just hidden in the UI.
+  Line managers see the workforce section; employees don't see the page.
+- **Small groups.** A rate or breakdown over fewer than 5 people (turnover, length of
+  service, employment type, leave by type or month, rating distributions, department
+  compliance) is returned as `null`, and department rows carry a `suppressed` flag. This
+  applies to a department or the whole organisation. Counts such as headcount, hires and
+  exits are still shown.
+- **Insights.** Fixed rules with stated thresholds (for example turnover at least 1.5
+  times the previous period with at least 3 exits, or a department at twice the
+  organisation's rate) raise insights. Each carries its evidence (the figures it used)
+  and its basis (the rule in words). Rules with too little data to compare stay quiet.
+  Insights are numbered I1, I2… by severity, then section.
+- **Briefings.** `app/services/briefings.py` turns the analytics into numbered facts
+  (M1… for figures, I1… for insights). The briefing agent gets only those facts, as
+  data: no names, records or free text, and no tools. Its instructions forbid
+  calculating anything or suggesting decisions about people. Output guardrails:
+  - `cited_figures`: every ref cited must be a fact it was given.
+  - `numbers_traceable`: every number in the text must match a fact. A figure the
+    model rounded is allowed within the rounding of what it wrote.
+  - `no_people_decisions`: withholds a recommendation of dismissal, redundancy,
+    discipline, demotion or a pay cut.
+  - `no_secrets`: the same check as screening summaries.
+
+  A withheld briefing is stored as *blocked*, with the guardrail's reason and no text.
+- **Storage and visibility.** `analytics_briefings` (under row-level security) keeps the
+  facts a briefing was written from, with a digest of them. A briefing is marked out of
+  date when today's facts for its view have a different digest. It's shown only to
+  people who can see every section it drew on. Each request is audited
+  (`analytics.briefing`, without the text) and counts towards the person's AI daily
+  limit.
+
 ## Honesty about capabilities
 `GET /api/v1/system/capabilities` describes which modules are live and whether AI is
 configured. The frontend uses it to label unbuilt modules.
@@ -635,6 +676,6 @@ daily by a Compose service built on the official `postgres` image.
     manifests aren't written.
 
 ## Planned evolution
-- **Phase 6 (continued):** policy versions that replace one another on their effective
-  date, approximate vector indexes if libraries grow past exact search, workforce
-  analytics and traceable insights.
+- **Phase 6 (continued):** scheduled and exportable reports, policy versions that
+  replace one another on their effective date, and approximate vector indexes if
+  libraries grow past exact search.
