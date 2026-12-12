@@ -4,6 +4,9 @@ Guardrails:
   * Only company-wide documents can be added, and only by HR (``documents.manage``).
     Search returns passages from documents that are company-wide, not deleted and in
     effect today, so it shows nobody anything they couldn't already open.
+  * A policy's versions replace one another on their dates: only the latest version whose
+    date has come is searched, never an earlier one, even if the new one can't be read
+    (HR is told instead, so an out-of-date rule is never presented as current).
   * Text is read in the worker, never during a request, with limits on size and pages.
     A file without readable text (a scan, an image, a spreadsheet) is marked unsupported
     with the reason; nothing is guessed.
@@ -19,17 +22,25 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import case, delete, func, literal_column, or_, select, text, update
-from sqlalchemy.orm import Session
+from sqlalchemy import case, delete, func, literal_column, or_, select, text, true, update
+from sqlalchemy.orm import Session, aliased
 
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.database.session import SessionLocal, system_session
 from app.knowledge import embeddings
 from app.knowledge.extract import Unreadable, extract, passages
-from app.models import AgentPolicy, Document, DocumentContent, KnowledgeChunk, KnowledgeSource
-from app.models.enums import ActorType, DocumentVisibility, KnowledgeStatus
+from app.models import (
+    AgentPolicy,
+    Document,
+    DocumentContent,
+    KnowledgeChunk,
+    KnowledgePolicy,
+    KnowledgeSource,
+    User,
+)
+from app.models.enums import ActorType, DocumentVisibility, KnowledgeStatus, NotificationSeverity
 from app.models.knowledge import SEARCH_CONFIG
-from app.services import audit
+from app.services import audit, notifications
 from app.services.attendance import local_date, org_tz
 from app.services.audit import Actor
 
@@ -73,14 +84,154 @@ def embedding_model(db: Session, org_id: uuid.UUID) -> str | None:
     return model if model and ai_allowed(db, org_id) else None
 
 
+# --- Policies and their versions -----------------------------------------------------------
+
+CURRENT, SCHEDULED, SUPERSEDED = "current", "scheduled", "superseded"
+
+
+def _order(src: KnowledgeSource) -> tuple[bool, date]:
+    """Versions in the order they take effect: one with no date was in effect from the start."""
+    return (src.effective_from is not None, src.effective_from or date.min)
+
+
+@dataclass
+class Version:
+    source: KnowledgeSource
+    number: int                 # 1 for the first version, in the order they take effect
+    state: str                  # current, scheduled or superseded
+    replaced_on: date | None    # when the next version takes over from this one
+
+
+def _states(versions: list[KnowledgeSource], today_: date) -> list[Version]:
+    ordered = sorted(versions, key=_order)
+    current = None
+    for v in ordered:
+        if v.effective_from is None or v.effective_from <= today_:
+            current = v
+    out = []
+    for i, v in enumerate(ordered):
+        state = CURRENT if v is current else (
+            SCHEDULED if v.effective_from and v.effective_from > today_ else SUPERSEDED)
+        nxt = ordered[i + 1].effective_from if i + 1 < len(ordered) else None
+        out.append(Version(v, i + 1, state, nxt))
+    return out
+
+
+def _live_sources(org_id: uuid.UUID):
+    return (select(KnowledgeSource).join(KnowledgeSource.document)
+            .where(KnowledgeSource.organisation_id == org_id, Document.deleted_at.is_(None)))
+
+
+def versions_of(db: Session, org_id: uuid.UUID,
+                policy_ids: set[uuid.UUID]) -> dict[uuid.UUID, list[Version]]:
+    if not policy_ids:
+        return {}
+    rows = list(db.scalars(_live_sources(org_id).where(
+        KnowledgeSource.policy_id.in_(policy_ids))))
+    today_ = today(db, org_id)
+    grouped: dict[uuid.UUID, list[KnowledgeSource]] = {p: [] for p in policy_ids}
+    for r in rows:
+        grouped[r.policy_id].append(r)
+    return {p: _states(vs, today_) for p, vs in grouped.items()}
+
+
+def list_policies(db: Session, actor: Actor) -> list[tuple[KnowledgePolicy, list[Version]]]:
+    policies = list(db.scalars(select(KnowledgePolicy).where(
+        KnowledgePolicy.organisation_id == actor.organisation_id)
+        .order_by(func.lower(KnowledgePolicy.name))))
+    versions = versions_of(db, actor.organisation_id, {p.id for p in policies})
+    return [(p, versions[p.id]) for p in policies if versions[p.id]]
+
+
+def _policy(db: Session, actor: Actor, policy_id: uuid.UUID, *,
+            lock: bool = False) -> KnowledgePolicy:
+    stmt = select(KnowledgePolicy).where(KnowledgePolicy.id == policy_id,
+                                         KnowledgePolicy.organisation_id == actor.organisation_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    policy = db.scalar(stmt)
+    if not policy:
+        raise NotFoundError("Policy not found")
+    return policy
+
+
+def _clean_name(name: str) -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise BusinessRuleError("Give the policy a name")
+    if len(name) > 200:
+        raise BusinessRuleError("A policy name can be at most 200 characters")
+    return name
+
+
+def _check_name(db: Session, org_id: uuid.UUID, name: str,
+                policy_id: uuid.UUID | None = None) -> None:
+    taken = db.scalar(select(KnowledgePolicy.id).where(
+        KnowledgePolicy.organisation_id == org_id,
+        func.lower(KnowledgePolicy.name) == name.lower(),
+        KnowledgePolicy.id != policy_id if policy_id else true()))
+    if taken:
+        raise ConflictError(f"There's already a policy called {name!r}. Add this document "
+                            "as a new version of it, or choose another name.")
+
+
+def _new_policy(db: Session, actor: Actor, name: str) -> KnowledgePolicy:
+    name = _clean_name(name)
+    _check_name(db, actor.organisation_id, name)
+    policy = KnowledgePolicy(organisation_id=actor.organisation_id, name=name)
+    db.add(policy)
+    db.flush()
+    return policy
+
+
+def _siblings(db: Session, policy_id: uuid.UUID, except_id: uuid.UUID | None,
+              lock: bool = True) -> list[KnowledgeSource]:
+    stmt = select(KnowledgeSource).where(KnowledgeSource.policy_id == policy_id)
+    if except_id:
+        stmt = stmt.where(KnowledgeSource.id != except_id)
+    if lock:
+        stmt = stmt.with_for_update(of=KnowledgeSource)
+    return list(db.scalars(stmt))
+
+
+def _check_date(policy: KnowledgePolicy, others: list[KnowledgeSource],
+                effective_from: date | None, *, moving: bool = False) -> None:
+    """Versions of a policy take effect on different days. No date means in effect from the
+    start, so only the first version can have none."""
+    for o in others:
+        if o.effective_from == effective_from:
+            raise ConflictError(
+                f"Another version of {policy.name!r} already takes effect on "
+                f"{effective_from:%-d %B %Y}" if effective_from else
+                f"Another version of {policy.name!r} is already in effect from the start. "
+                "Give this one the date it takes effect.")
+    if effective_from is None and others and not moving:
+        raise BusinessRuleError(
+            "Only the first version of a policy can be in effect from the start. Give this "
+            "version the date it takes effect (today's date to bring it in now).")
+
+
+def _noted(src: KnowledgeSource, today_: date, now: datetime) -> None:
+    """A version whose date has come is in effect; one dated later waits for the daily job."""
+    if src.effective_from is None or src.effective_from <= today_:
+        src.effect_noted_at = src.effect_noted_at or now
+    else:
+        src.effect_noted_at = None
+
+
+def _iso(d: date | None) -> str | None:
+    return d.isoformat() if d else None
+
+
 # --- Managing the library -----------------------------------------------------------------
 
 def list_sources(db: Session, actor: Actor) -> list[KnowledgeSource]:
     return list(db.scalars(
-        select(KnowledgeSource).join(KnowledgeSource.document)
+        select(KnowledgeSource).join(KnowledgeSource.document).join(KnowledgeSource.policy)
         .where(KnowledgeSource.organisation_id == actor.organisation_id,
                Document.deleted_at.is_(None))
-        .order_by(Document.title, KnowledgeSource.created_at)))
+        .order_by(func.lower(KnowledgePolicy.name),
+                  KnowledgeSource.effective_from.asc().nulls_first())))
 
 
 def _source(db: Session, actor: Actor, source_id: uuid.UUID, *,
@@ -100,7 +251,9 @@ def _queue(src: KnowledgeSource, now: datetime) -> None:
 
 
 def add_source(db: Session, actor: Actor, *, document_id: uuid.UUID,
-               effective_from: date | None) -> KnowledgeSource:
+               effective_from: date | None, policy_id: uuid.UUID | None = None,
+               policy_name: str | None = None) -> KnowledgeSource:
+    """Add a company document to the library: as a new policy, or as a new version of one."""
     _require_person(actor, "Adding a document to the policy library")
     doc = db.scalar(select(Document).where(Document.id == document_id,
                                            Document.organisation_id == actor.organisation_id,
@@ -115,17 +268,33 @@ def add_source(db: Session, actor: Actor, *, document_id: uuid.UUID,
         KnowledgeSource.document_id == doc.id))
     if exists:
         raise ConflictError("This document is already in the policy library")
+    if policy_id:
+        policy = _policy(db, actor, policy_id, lock=True)
+        others = _siblings(db, policy.id, None)
+        if effective_from is None and others:
+            raise BusinessRuleError("Give the date this version takes effect: today's date "
+                                    "to replace the version in effect now")
+        _check_date(policy, others, effective_from)
+        replacing = [v for v in _states(others, today(db, actor.organisation_id))
+                     if v.state == CURRENT]
+    else:
+        policy, replacing = _new_policy(db, actor, policy_name or doc.title), []
+    now = _now()
     src = KnowledgeSource(organisation_id=actor.organisation_id, document_id=doc.id,
-                          effective_from=effective_from, added_by_user_id=actor.id)
-    _queue(src, _now())
+                          policy_id=policy.id, effective_from=effective_from,
+                          added_by_user_id=actor.id)
+    _queue(src, now)
+    _noted(src, today(db, actor.organisation_id), now)
     db.add(src)
     db.flush()
-    src.document = doc
+    src.document, src.policy = doc, policy
+    version = f"a new version of {policy.name!r}" if policy_id else f"the policy {policy.name!r}"
     audit.record(db, actor, action="knowledge.source_added", category="documents",
-                 summary=f"Added {doc.title!r} to the policy library",
+                 summary=f"Added {doc.title!r} to the policy library as {version}",
                  entity_type="knowledge_source", entity_id=src.id,
-                 details={"document_id": str(doc.id),
-                          "effective_from": effective_from.isoformat() if effective_from
+                 details={"document_id": str(doc.id), "policy_id": str(policy.id),
+                          "policy": policy.name, "effective_from": _iso(effective_from),
+                          "replaces": replacing[0].source.document.title if replacing
                           else None})
     db.commit()
     return src
@@ -135,15 +304,66 @@ def set_effective_from(db: Session, actor: Actor, source_id: uuid.UUID,
                        effective_from: date | None) -> KnowledgeSource:
     _require_person(actor, "Changing a policy's effective date")
     src = _source(db, actor, source_id, lock=True)
+    others = _siblings(db, src.policy_id, src.id)
+    if effective_from != src.effective_from:
+        if effective_from is None and any(o.effective_from is not None and src.effective_from
+                                          and o.effective_from < src.effective_from
+                                          for o in others):
+            _check_date(src.policy, others, None)  # raises: it isn't the first version
+        _check_date(src.policy, others, effective_from, moving=True)
     before = src.effective_from
     src.effective_from = effective_from
+    _noted(src, today(db, actor.organisation_id), _now())
     audit.record(db, actor, action="knowledge.effective_date_changed", category="documents",
                  summary=f"Changed when {src.document.title!r} takes effect",
                  entity_type="knowledge_source", entity_id=src.id,
-                 details={"before": before.isoformat() if before else None,
-                          "after": effective_from.isoformat() if effective_from else None})
+                 details={"policy": src.policy.name, "before": _iso(before),
+                          "after": _iso(effective_from)})
     db.commit()
     return src
+
+
+def move_source(db: Session, actor: Actor, source_id: uuid.UUID, *,
+                policy_id: uuid.UUID | None, name: str | None) -> KnowledgeSource:
+    """File a version under another policy, or make it a policy of its own."""
+    _require_person(actor, "Moving a policy version")
+    src = _source(db, actor, source_id, lock=True)
+    old = src.policy
+    if policy_id == old.id:
+        raise BusinessRuleError(f"It's already a version of {old.name!r}")
+    if policy_id:
+        target = _policy(db, actor, policy_id, lock=True)
+        _check_date(target, _siblings(db, target.id, src.id), src.effective_from, moving=True)
+    else:
+        target = _new_policy(db, actor, name or src.document.title)
+    src.policy_id, src.policy = target.id, target
+    db.flush()
+    left = _siblings(db, old.id, src.id, lock=False)
+    audit.record(db, actor, action="knowledge.version_moved", category="documents",
+                 summary=f"Moved {src.document.title!r} from {old.name!r} to {target.name!r}",
+                 entity_type="knowledge_source", entity_id=src.id,
+                 details={"from": old.name, "to": target.name,
+                          "removed_empty_policy": not left})
+    if not left:
+        db.delete(old)
+    db.commit()
+    return src
+
+
+def rename_policy(db: Session, actor: Actor, policy_id: uuid.UUID, name: str) -> KnowledgePolicy:
+    _require_person(actor, "Renaming a policy")
+    policy = _policy(db, actor, policy_id, lock=True)
+    name = _clean_name(name)
+    if name == policy.name:
+        return policy
+    _check_name(db, actor.organisation_id, name, policy.id)
+    before, policy.name = policy.name, name
+    audit.record(db, actor, action="knowledge.policy_renamed", category="documents",
+                 summary=f"Renamed the policy {before!r} to {name!r}",
+                 entity_type="knowledge_policy", entity_id=policy.id,
+                 details={"before": before, "after": name})
+    db.commit()
+    return policy
 
 
 def reindex(db: Session, actor: Actor, source_id: uuid.UUID) -> KnowledgeSource:
@@ -161,12 +381,22 @@ def reindex(db: Session, actor: Actor, source_id: uuid.UUID) -> KnowledgeSource:
 
 
 def _remove(db: Session, actor: Actor, src: KnowledgeSource, why: str) -> None:
+    others = _siblings(db, src.policy_id, src.id)
+    today_ = today(db, src.organisation_id)
+    was = {v.source.id: v.state for v in _states([*others, src], today_)}
+    now_current = [v.source for v in _states(others, today_) if v.state == CURRENT]
+    back = now_current[0].document.title if was[src.id] == CURRENT and now_current else None
     audit.record(db, actor, action="knowledge.source_removed", category="documents",
-                 summary=f"Removed {src.document.title!r} from the policy library",
+                 summary=f"Removed {src.document.title!r} from the policy library"
+                         + (f": {back!r} is in effect again" if back else ""),
                  entity_type="knowledge_source", entity_id=src.id,
                  details={"document_id": str(src.document_id), "reason": why,
-                          "chunks": src.chunk_count})
+                          "chunks": src.chunk_count, "policy": src.policy.name,
+                          "in_effect_again": back})
+    policy = src.policy
     db.delete(src)  # its passages go with it (ON DELETE CASCADE)
+    if not others:
+        db.delete(policy)
 
 
 def remove(db: Session, actor: Actor, source_id: uuid.UUID) -> None:
@@ -198,10 +428,81 @@ def summary(db: Session, actor: Actor) -> dict:
                            .where(KnowledgeSource.organisation_id == actor.organisation_id,
                                   Document.deleted_at.is_(None))
                            .group_by(KnowledgeSource.status)).all())
+    policies = db.scalar(select(func.count(func.distinct(KnowledgeSource.policy_id)))
+                         .join(KnowledgeSource.document)
+                         .where(KnowledgeSource.organisation_id == actor.organisation_id,
+                                Document.deleted_at.is_(None))) or 0
     model = embedding_model(db, actor.organisation_id)
-    return {"sources": sum(rows.values()), **{s.value: rows.get(s, 0) for s in S},
+    return {"sources": sum(rows.values()), "policies": policies,
+            **{s.value: rows.get(s, 0) for s in S},
             "search_mode": "hybrid" if model else "keyword", "embedding_model": model,
             "ai_allowed": ai_allowed(db, actor.organisation_id)}
+
+
+# --- Versions taking effect (the daily job) ------------------------------------------------
+
+def _hr(db: Session, org_id: uuid.UUID) -> list[User]:
+    return [u for u in db.scalars(select(User).where(User.organisation_id == org_id,
+                                                     User.is_active))
+            if "documents.manage" in u.permission_codes]
+
+
+def note_versions(db: Session, actor: Actor, today_: date) -> list[dict]:
+    """Record each version whose date has come since it was last checked, and tell HR which
+    version of each policy is now in effect. Search doesn't wait for this: it uses the
+    version in effect from midnight. Caller commits."""
+    due = list(db.scalars(_live_sources(actor.organisation_id).where(
+        KnowledgeSource.effect_noted_at.is_(None),
+        KnowledgeSource.effective_from <= today_)
+        .order_by(KnowledgeSource.effective_from).with_for_update(of=KnowledgeSource)))
+    if not due:
+        return []
+    now = _now()
+    versions = versions_of(db, actor.organisation_id, {s.policy_id for s in due})
+    hr = _hr(db, actor.organisation_id)
+    noted = []
+    for src in due:
+        src.effect_noted_at = now
+        ordered = versions[src.policy_id]
+        me = next(v for v in ordered if v.source.id == src.id)
+        before = ordered[me.number - 2].source if me.number > 1 else None
+        title, policy = src.document.title, src.policy.name
+        if me.state != CURRENT:  # already replaced too (the job didn't run for a while)
+            audit.record(db, actor, action="knowledge.version_in_effect", category="documents",
+                         summary=f"{title!r} took effect for {policy!r} on "
+                                 f"{src.effective_from:%-d %B %Y} and was replaced on "
+                                 f"{me.replaced_on:%-d %B %Y}",
+                         entity_type="knowledge_source", entity_id=src.id,
+                         details={"policy": policy, "effective_from": _iso(src.effective_from),
+                                  "replaced_on": _iso(me.replaced_on)})
+            continue
+        readable = src.status == S.READY and src.chunk_count > 0
+        replacing = f", replacing {before.document.title!r}" if before else ""
+        audit.record(db, actor, action="knowledge.version_in_effect", category="documents",
+                     summary=f"{title!r} is now the version of {policy!r} in effect{replacing}",
+                     entity_type="knowledge_source", entity_id=src.id,
+                     details={"policy": policy, "effective_from": _iso(src.effective_from),
+                              "replaces": before.document.title if before else None,
+                              "searchable": readable})
+        body = (f"{title} took effect on {src.effective_from:%-d %B %Y}"
+                + (f", replacing {before.document.title}" if before else "") + ". ")
+        if readable:
+            body += "Policy search and the assistant now use it."
+        elif src.status == S.QUEUED:
+            body += ("It is still being read, so this policy has no searchable text until "
+                     "that finishes. The earlier version is no longer searched.")
+        else:
+            body += (f"But it couldn't be read ({src.detail or 'no readable text'}), so this "
+                     "policy has no searchable text. The earlier version is no longer "
+                     "searched: add a readable copy as a version taking effect today.")
+        for u in hr:
+            notifications.notify(
+                db, organisation_id=actor.organisation_id, user_id=u.id, category="documents",
+                title=f"Policy updated: {policy}", body=body, link="/documents?tab=library",
+                severity=NotificationSeverity.INFO if readable else NotificationSeverity.WARNING,
+                email=not readable)
+        noted.append({"policy": policy, "version": title, "searchable": readable})
+    return noted
 
 
 # --- Reading documents (the worker) -------------------------------------------------------
@@ -394,6 +695,8 @@ class Hit:
     text: str
     effective_from: date | None
     score: float
+    policy: str = ""
+    changes_on: date | None = None  # a new version of the policy takes effect then
 
 
 @dataclass
@@ -412,6 +715,16 @@ def _ts_query(q: str):
                                      " or ".join(words))
 
 
+def _replaced(on: date):
+    """True for a version that a later version of its policy has replaced by this date."""
+    newer = aliased(KnowledgeSource)
+    return (select(newer.id).where(
+        newer.policy_id == KnowledgeSource.policy_id, newer.id != KnowledgeSource.id,
+        newer.effective_from <= on,
+        or_(KnowledgeSource.effective_from.is_(None),
+            newer.effective_from > KnowledgeSource.effective_from)).exists())
+
+
 def _base(db: Session, org_id: uuid.UUID):
     now = today(db, org_id)
     return (select(KnowledgeChunk.id)
@@ -422,7 +735,8 @@ def _base(db: Session, org_id: uuid.UUID):
                    Document.deleted_at.is_(None),
                    Document.visibility == DocumentVisibility.COMPANY,
                    or_(KnowledgeSource.effective_from.is_(None),
-                       KnowledgeSource.effective_from <= now)))
+                       KnowledgeSource.effective_from <= now),
+                   ~_replaced(now)))
 
 
 def search(db: Session, org_id: uuid.UUID, query: str, *, limit: int = 6) -> Results:
@@ -459,14 +773,21 @@ def search(db: Session, org_id: uuid.UUID, query: str, *, limit: int = 6) -> Res
     best = sorted(scores, key=lambda c: (-scores[c], str(c)))[:limit]
     if not best:
         return Results([], mode, note)
+    later = aliased(KnowledgeSource)
+    next_version = (select(func.min(later.effective_from))
+                    .where(later.policy_id == KnowledgeSource.policy_id,
+                           later.effective_from > today(db, org_id)).scalar_subquery())
     rows = {r.id: r for r in db.execute(
         select(KnowledgeChunk.id, KnowledgeChunk.heading, KnowledgeChunk.page,
                KnowledgeChunk.text, Document.id.label("document_id"), Document.title,
-               KnowledgeSource.effective_from)
+               KnowledgeSource.effective_from, KnowledgePolicy.name.label("policy"),
+               next_version.label("changes_on"))
         .join(KnowledgeSource, KnowledgeSource.id == KnowledgeChunk.source_id)
         .join(Document, Document.id == KnowledgeSource.document_id)
+        .join(KnowledgePolicy, KnowledgePolicy.id == KnowledgeSource.policy_id)
         .where(KnowledgeChunk.id.in_(best)))}
     hits = [Hit(c, rows[c].document_id, rows[c].title, rows[c].heading, rows[c].page,
-                rows[c].text, rows[c].effective_from, round(scores[c], 6))
+                rows[c].text, rows[c].effective_from, round(scores[c], 6), rows[c].policy,
+                rows[c].changes_on)
             for c in best if c in rows]
     return Results(hits, mode, note)

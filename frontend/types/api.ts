@@ -769,14 +769,24 @@ export interface HRDocument {
 
 export type KnowledgeStatus = "queued" | "ready" | "unsupported" | "failed";
 
+export type VersionState = "current" | "scheduled" | "superseded";
+
+/** One version of a policy: a company document in the library. */
 export interface KnowledgeSource {
   id: string;
   document_id: string;
+  policy_id: string;
+  policy_name: string;
   title: string;
   filename: string;
   content_type: string;
   effective_from: string | null;
+  /** Its place among the policy's versions, by the dates they take effect. */
+  version: number;
+  state: VersionState;
   in_effect: boolean;
+  /** When the next version takes over from it. */
+  replaced_on: string | null;
   status: KnowledgeStatus;
   detail: string | null;
   chunk_count: number;
@@ -787,8 +797,16 @@ export interface KnowledgeSource {
   created_at: string;
 }
 
+/** A policy and its versions, in the order they take effect. */
+export interface KnowledgePolicy {
+  id: string;
+  name: string;
+  versions: KnowledgeSource[];
+}
+
 export interface LibrarySummary {
   sources: number;
+  policies: number;
   queued: number;
   ready: number;
   unsupported: number;
@@ -805,13 +823,16 @@ export interface PolicyPassage {
   page: number | null;
   text: string;
   effective_from: string | null;
+  /** The policy it belongs to (absent on answers from before policies had versions). */
+  policy?: string;
 }
 
 export interface PolicySearchResults {
   query: string;
   mode: "hybrid" | "keyword";
   note: string | null;
-  hits: (PolicyPassage & { score: number })[];
+  /** changes_on: a new version of the passage's policy takes effect then. */
+  hits: (PolicyPassage & { score: number; policy: string; changes_on: string | null })[];
 }
 
 export interface AgentCitation extends PolicyPassage {

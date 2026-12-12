@@ -2,6 +2,67 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.24.0] - 2026-12-12 - Phase 6: policy versions
+
+A policy can now have versions that replace one another on the dates they take effect.
+Search and the assistant always use the version in effect today, so a new handbook comes
+in on its date with no one having to do anything, and the old one is never quoted after
+it.
+
+### Added
+- **Policies with versions.** The policy library is now grouped by policy. Each company
+  document in it is a version of a policy, numbered in the order they take effect:
+  - **In effect**: the latest version whose date has come (a first version without a
+    date is in effect from the start). Search and the assistant use only this one.
+  - **Scheduled**: a later version. It's read straight away, so it's ready on its date.
+  - **Replaced**: an earlier version, kept for the record and hidden until asked for.
+- **Adding a new version.** "New version" on a policy, or "Add a document" with "A new
+  version of a policy", files a company document under that policy with the date it
+  takes effect. Today's date brings it in now.
+  - Only the first version can be in effect from the start, and two versions can't
+    start on the same day.
+  - A document added on its own becomes a policy named after it, or a name you give.
+    Names are unique in an organisation, ignoring case.
+- **Search and answers say when a policy is about to change.** A search result from a
+  policy with a scheduled version says "A new version of … takes effect on …". The
+  assistant gets the same date with each passage and is told to mention it when the
+  answer could change. Results and citations name the policy as well as the document.
+- **The day a version comes in.** A new daily job, *Bring in new policy versions*,
+  records each version on the day it takes effect (`knowledge.version_in_effect` in the
+  audit trail, naming the version it replaces) and tells HR (`documents.manage`). Search
+  doesn't wait for the job: it switches at midnight in the organisation's time zone
+  either way.
+- **Unreadable versions are flagged, never papered over.** If the new version can't be
+  read (a scan, say), search finds nothing from that policy rather than quoting the
+  replaced one. HR then gets a warning by email as well as in the app. The library shows
+  the warning ahead of time when a scheduled version can't be read, and while the
+  version in effect can't be.
+- **Tidying the library.** Rename a policy, move a version to another policy or make it
+  a policy of its own (a policy left with no versions is removed), and change a
+  version's date. Removing the version in effect shows which version will be in effect
+  again before you confirm, and the audit trail records it. All of these are audited.
+- API: `GET /knowledge/policies`, `PATCH /knowledge/policies/{id}`,
+  `POST /knowledge/sources/{id}/move`; `POST /knowledge/sources` takes `policy_id` or
+  `policy_name`. Sources carry `policy_id`, `policy_name`, `version`, `state` and
+  `replaced_on`; search hits carry `policy` and `changes_on`; the summary counts
+  `policies`.
+
+### Changed
+- Migration `0020` adds `knowledge_policies` under row-level security and files each
+  document already in the library as a policy of its own, named after its title
+  ("(2)", "(3)" for repeated titles). Versions already in effect are marked as noted,
+  so the new job doesn't announce them. It can be downgraded.
+- Removing documents from the library now asks for confirmation.
+- Development fixtures: the employee handbook has last year's version, replaced on
+  1 January, and the information security policy has a new version taking effect next
+  1 January. The current handbook's title follows the year.
+
+### Tests
+- 282 backend tests (6 new): versions replacing one another on their date, with the job
+  noting each once and notifying HR; an unreadable new version never bringing back the
+  old one and warning HR by email; date rules; moving and renaming; removing the version
+  in effect; and tenant isolation and permissions on the new endpoints.
+
 ## [0.23.0] - 2026-12-12 - Phase 6 (part 3): reports
 
 Phase 6 is complete: the policy library, workforce analytics with traceable insights, and
