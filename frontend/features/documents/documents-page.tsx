@@ -22,8 +22,9 @@ import {
 import type { DocTemplate, HRDocument } from "@/types/api";
 import { AckDialog, DeleteDialog, GenerateDialog, TemplateDialog, UploadDialog, type UploadTarget } from "./dialogs";
 import { CATEGORIES, CATEGORY_LABEL, VisibilityBadge, formatBytes } from "./labels";
+import { PolicyLibrary } from "./library";
 
-type Tab = "mine" | "company" | "employees" | "templates";
+type Tab = "mine" | "company" | "library" | "employees" | "templates";
 
 export function DocumentsPage() {
   const { data: me, isLoading } = useMe();
@@ -45,6 +46,7 @@ export function DocumentsPage() {
   const tabs: { key: Tab; label: string; show: boolean }[] = [
     { key: "mine", label: "My documents", show: linked },
     { key: "company", label: "Company", show: true },
+    { key: "library", label: "Policy library", show: true },
     { key: "employees", label: manage ? "Employee records" : "My team", show: manage || hasTeam },
     { key: "templates", label: "Letter templates", show: manage },
   ];
@@ -59,7 +61,7 @@ export function DocumentsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Documents"
-        description={manage ? "Employee records, company documents and letter templates." : "Your documents and the company's."}
+        description={manage ? "Employee records, company documents, the policy library and letter templates." : "Your documents, the company's, and a search of company policies."}
         actions={
           <>
             {linked && <Button variant="outline" onClick={() => setUpload({ kind: "mine" })}><Upload /> Upload to my record</Button>}
@@ -98,6 +100,7 @@ export function DocumentsPage() {
       </div>
       {tab === "mine" && <MyDocuments {...rowProps} />}
       {tab === "company" && <CompanyDocuments {...rowProps} onPublish={() => setUpload({ kind: "company" })} />}
+      {tab === "library" && <PolicyLibrary manage={manage} />}
       {tab === "employees" && (
         <EmployeeDocuments {...rowProps} reports={(reports.data ?? []).map((r) => ({ id: r.id, full_name: r.full_name, job_title: r.job_title }))}
                            initialEmployee={params.get("employee")}
@@ -138,6 +141,7 @@ function DocumentRow({ d, showWho, manage, onDelete, onAcks }: RowProps & { d: H
             )}
             {d.requires_acknowledgement && d.acknowledged_at && <Badge variant="success">Acknowledged {formatDate(d.acknowledged_at)}</Badge>}
             {d.can_acknowledge && <Badge variant="warning">Please acknowledge</Badge>}
+            {d.in_library && <Badge variant="muted">In policy library</Badge>}
           </p>
           <p className="text-muted-foreground text-xs">{meta.join(" · ")}</p>
           {d.description && <p className="text-xs">{d.description}</p>}

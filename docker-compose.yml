@@ -48,6 +48,7 @@ services:
       RAYHR_AI_API_KEY: ${RAYHR_AI_API_KEY:-${RAYHR_OPENAI_API_KEY:-}}
       RAYHR_AI_BASE_URL: ${RAYHR_AI_BASE_URL:-}
       RAYHR_AI_MODEL: ${RAYHR_AI_MODEL:-}
+      RAYHR_AI_EMBEDDING_MODEL: ${RAYHR_AI_EMBEDDING_MODEL:-}
       RAYHR_AI_API: ${RAYHR_AI_API:-auto}
       # The API queues email and reports the mode; the worker sends.
       RAYHR_EMAIL_BACKEND: ${RAYHR_EMAIL_BACKEND:-smtp}

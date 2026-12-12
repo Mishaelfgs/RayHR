@@ -104,6 +104,9 @@ class AgentRun(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
     agents: Mapped[list] = mapped_column(JSONB, nullable=False, default=list,
                                          server_default=text("'[]'::jsonb"))
     model: Mapped[str | None] = mapped_column(String(80))
+    # Policy passages the answer cites ([P1], ...): document, place and a short quote.
+    citations: Mapped[list] = mapped_column(JSONB, nullable=False, default=list,
+                                            server_default=text("'[]'::jsonb"))
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False,

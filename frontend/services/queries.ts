@@ -21,6 +21,9 @@ import type {
   AgentSummary,
   OversightRun,
   AckStatus,
+  KnowledgeSource,
+  LibrarySummary,
+  PolicySearchResults,
   JobInfo,
   JobRun,
   EmailDeliveryStatus,
@@ -907,6 +910,67 @@ export function useAssignmentAction() {
       body?: Record<string, unknown>;
     }) => api.post<CourseAssignment>(`/learning/assignments/${id}/${action}`, body),
     onSuccess: () => invalidateLearning(qc),
+  });
+}
+
+// ---- Policy library ---------------------------------------------------------------------------
+
+function invalidateLibrary(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["knowledge"] });
+  qc.invalidateQueries({ queryKey: ["documents"] });
+  qc.invalidateQueries({ queryKey: keys.activity });
+}
+
+export const useLibrarySummary = (enabled = true) =>
+  useQuery({ queryKey: ["knowledge", "summary"], queryFn: () => api.get<LibrarySummary>("/knowledge/summary"), enabled });
+
+/** Refreshes every few seconds while a document is waiting to be read. */
+export const useLibrarySources = (enabled = true) =>
+  useQuery({
+    queryKey: ["knowledge", "sources"],
+    queryFn: () => api.get<KnowledgeSource[]>("/knowledge/sources"),
+    enabled,
+    refetchInterval: (q) => (q.state.data?.some((s) => s.status === "queued") ? 3000 : false),
+  });
+
+export const usePolicySearch = (q: string) =>
+  useQuery({
+    queryKey: ["knowledge", "search", q],
+    queryFn: () => api.get<PolicySearchResults>("/knowledge/search", { q }),
+    enabled: q.trim().length >= 2,
+    placeholderData: keepPreviousData,
+  });
+
+export function useAddToLibrary() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { document_id: string; effective_from: string | null }) => api.post<KnowledgeSource>("/knowledge/sources", body),
+    onSuccess: () => invalidateLibrary(qc),
+  });
+}
+
+export function useSetEffectiveFrom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, effective_from }: { id: string; effective_from: string | null }) =>
+      api.put<KnowledgeSource>(`/knowledge/sources/${id}`, { effective_from }),
+    onSuccess: () => invalidateLibrary(qc),
+  });
+}
+
+export function useReindexSource() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<KnowledgeSource>(`/knowledge/sources/${id}/reindex`),
+    onSuccess: () => invalidateLibrary(qc),
+  });
+}
+
+export function useRemoveFromLibrary() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/knowledge/sources/${id}`),
+    onSuccess: () => invalidateLibrary(qc),
   });
 }
 

@@ -598,6 +598,50 @@ def seed_learning(db, org: Organisation) -> bool:
     return True
 
 
+HANDBOOK_TEXT = """WORKING HOURS
+
+Standard hours are 37.5 a week, Monday to Friday. Core hours are 10:00 to 16:00; agree any
+other pattern with your line manager. You can work from home up to two days a week.
+
+ANNUAL LEAVE
+
+Full-time employees get 25 days of annual leave a year plus public holidays, pro-rated for
+part-time staff and joiners. Book leave in RayHR at least two weeks ahead for more than
+two days. Up to five unused days carry over into the next year and must be used by
+31 March.
+
+SICKNESS ABSENCE
+
+Tell your line manager before 10:00 on your first day of absence. Record the absence in
+RayHR when you return. A fit note from a doctor is needed after seven calendar days.
+
+EXPENSES
+
+Claim expenses within 30 days with a receipt. Travel is booked at standard class. Meals
+while travelling are reimbursed up to 25 a day.
+
+RAISING A CONCERN
+
+Raise a concern with your line manager or HR. If that isn't appropriate, contact the
+confidential speak-up line. Nobody is treated unfairly for raising a concern in good
+faith."""
+
+SECURITY_TEXT = """PASSWORDS
+
+Use a password manager and a different password for every system. Turn on two-step
+sign-in wherever it is offered. Never share a password, including with IT.
+
+DEVICES
+
+Lock your screen when you step away. Keep company data on company devices and approved
+cloud storage only. Report a lost or stolen device to IT within one hour.
+
+REPORTING INCIDENTS
+
+Report suspected phishing, malware or data loss to security straight away, even if you
+are unsure. Don't try to investigate it yourself."""
+
+
 def seed_documents(db, org: Organisation) -> bool:
     """Documents fixtures: two letter templates, three company documents (two asking for
     acknowledgement, partly acknowledged), and a handful of documents on employee records,
@@ -606,7 +650,7 @@ def seed_documents(db, org: Organisation) -> bool:
     from app.models.enums import DocumentCategory as C
     from app.models.enums import DocumentVisibility as V
     from app.schemas.documents import TemplateInput
-    from app.services import documents
+    from app.services import documents, knowledge
     from app.services.pdf import render_text_pdf
 
     if db.scalar(select(Document.id).where(Document.organisation_id == org.id).limit(1)):
@@ -644,16 +688,17 @@ def seed_documents(db, org: Organisation) -> bool:
     today = documents.today(db, org.id)
     handbook = documents.upload(
         db, hr_actor, hr_perms, filename="employee-handbook-2026.pdf", employee_id=None,
-        data=pdf("Employee handbook 2026", "Working hours, leave, expenses, conduct and how to "
-                 "raise a concern. Read it in full and acknowledge it in RayHR."),
+        data=pdf("Employee handbook 2026", HANDBOOK_TEXT),
         title="Employee handbook 2026", category=C.POLICY, visibility=V.COMPANY,
         requires_ack=True)
-    documents.upload(
+    security = documents.upload(
         db, hr_actor, hr_perms, filename="information-security-policy.pdf", employee_id=None,
-        data=pdf("Information security policy", "Passwords, devices, data handling and "
-                 "reporting incidents."),
+        data=pdf("Information security policy", SECURITY_TEXT),
         title="Information security policy", category=C.POLICY, visibility=V.COMPANY,
         requires_ack=True)
+    # Both go in the policy library; the worker reads them on its next pass.
+    for doc in (handbook, security):
+        knowledge.add_source(db, hr_actor, document_id=doc.id, effective_from=None)
     documents.upload(
         db, hr_actor, hr_perms, filename="holidays.txt", employee_id=None,
         data=f"Public holidays {today.year + 1}\n(Development fixture)\n".encode(),

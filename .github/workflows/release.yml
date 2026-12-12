@@ -2,7 +2,7 @@ name: Release
 
 # Publishes the backend, frontend and backup images to GitHub Container Registry when a
 # version tag is pushed:
-#   git tag v0.20.0 && git push origin v0.20.0
+#   git tag v0.21.0 && git push origin v0.21.0
 # The tag must match the version in backend/pyproject.toml and frontend/package.json.
 # Images: ghcr.io/<owner>/rayhr-{backend,frontend,backup}:<version>, plus :<major>.<minor>.
 # New packages start private: make them public in the package settings, or log in to

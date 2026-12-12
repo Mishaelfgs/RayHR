@@ -51,7 +51,7 @@ from app.models.enums import (
     WorkflowStepStatus,
     WorkflowTrigger,
 )
-from app.services import audit, notifications
+from app.services import audit, knowledge, notifications
 from app.services import email as email_service
 from app.services.attendance import org_tz
 from app.services.audit import Actor
@@ -505,13 +505,15 @@ def execute_due(now: datetime, limit: int = 20) -> int:
 
 def tick(now: datetime | None = None) -> dict[str, int]:
     """One pass of the worker: events → runs, schedules → runs, execute due runs, the
-    scheduled HR jobs (checked once a minute), then send due emails."""
+    scheduled HR jobs (checked once a minute), send due emails, then read documents added
+    to the policy library."""
     now = now or now_utc()
     phases = (("events", lambda: dispatch_events(now)), ("scheduled", lambda: schedule_due(now)),
               ("executed", lambda: execute_due(now)), ("jobs", lambda: jobs.run_due(now)),
               # A fresh clock, so emails queued by the runs and jobs above go out in this
               # same tick.
-              ("emails", lambda: email_service.deliver_due(max(now, now_utc()))))
+              ("emails", lambda: email_service.deliver_due(max(now, now_utc()))),
+              ("knowledge", lambda: knowledge.index_due(max(now, now_utc()))))
     result = {}
     for name, phase in phases:
         with tracer.start_as_current_span(f"worker.{name}"):

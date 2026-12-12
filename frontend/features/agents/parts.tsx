@@ -16,7 +16,7 @@ import type { AgentAction, AgentActionStatus, AgentRunStatus, AgentStep, Autonom
 
 export const AGENT_LABEL: Record<string, string> = {
   assistant: "RayHR Assistant", people: "People", time_off: "Time off", learning: "Learning",
-  performance: "Performance", recruitment: "Recruitment",
+  performance: "Performance", recruitment: "Recruitment", policies: "Policies",
 };
 
 export const LEVEL_LABEL: Record<AutonomyLevel, string> = {

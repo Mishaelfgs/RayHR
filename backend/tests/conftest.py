@@ -36,12 +36,46 @@ _PW_HASH = hash_password(PASSWORD)
 BACKEND_DIR = os.path.dirname(os.path.dirname(__file__))
 
 
+# Empties the test database of everything the test role owns, and keeps extensions
+# (pgvector), which belong to a superuser and couldn't be created again by this role.
+RESET_SQL = """
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT c.oid::regclass::text AS name,
+                  CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'S' THEN 'SEQUENCE'
+                    ELSE 'TABLE' END AS kind
+           FROM pg_class c
+           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'S')
+             AND pg_get_userbyid(c.relowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                               AND d.objid = c.oid AND d.deptype = 'e')
+           ORDER BY c.relkind = 'S'
+  LOOP
+    EXECUTE format('DROP %s IF EXISTS %s CASCADE', r.kind, r.name);
+  END LOOP;
+  FOR r IN SELECT p.oid::regprocedure::text AS name FROM pg_proc p
+           WHERE p.pronamespace = 'public'::regnamespace
+             AND pg_get_userbyid(p.proowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
+                               AND d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('DROP ROUTINE IF EXISTS %s CASCADE', r.name);
+  END LOOP;
+END $$;
+"""
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _migrated_database() -> Iterator[None]:
     engine = create_engine(TEST_DB)
     with engine.begin() as conn:
-        conn.execute(text("DROP SCHEMA public CASCADE"))
-        conn.execute(text("CREATE SCHEMA public"))
+        conn.execute(text("SET client_min_messages = warning"))
+        conn.execute(text(RESET_SQL))
+        if not conn.scalar(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")):
+            pytest.exit("The test database needs pgvector. As a PostgreSQL superuser, run "
+                        "CREATE EXTENSION vector; in it (and in the restore-test database).",
+                        returncode=2)
     engine.dispose()
     cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "migrations"))

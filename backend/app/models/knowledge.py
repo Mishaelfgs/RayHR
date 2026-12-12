@@ -1,0 +1,86 @@
+"""The policy library: company documents read into passages that can be searched.
+
+A source is one company-wide document that HR added to the library, with the date its
+policy takes effect. The worker reads it into chunks: passages of a few paragraphs with
+the page or section they came from, so every search result can cite its place. Chunks
+carry a full-text index and, when an embedding model is configured, an embedding for
+meaning-based search (pgvector). Both tables are under row-level security.
+"""
+
+import uuid
+from datetime import date, datetime
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    CheckConstraint,
+    Computed,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import TSVECTOR, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base, OrganisationScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models._types import str_enum
+from app.models.documents import Document
+from app.models.enums import KnowledgeStatus
+
+# One text-search configuration for every organisation, kept in step with the generated
+# column below and the queries in services/knowledge.py.
+SEARCH_CONFIG = "english"
+
+
+class KnowledgeSource(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
+    __tablename__ = "knowledge_sources"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "document_id", name="uq_knowledge_sources_document"),
+        Index("ix_knowledge_sources_status", "status", "next_attempt_at"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    effective_from: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[KnowledgeStatus] = mapped_column(
+        str_enum(KnowledgeStatus, "knowledge_status"), nullable=False,
+        default=KnowledgeStatus.QUEUED)
+    detail: Mapped[str | None] = mapped_column(Text)  # why it's unsupported or failed
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    # The model this source's embeddings came from; None while it's keyword-only.
+    embedding_model: Mapped[str | None] = mapped_column(String(120))
+    embedding_error: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+
+    document: Mapped[Document] = relationship(lazy="joined")
+
+
+class KnowledgeChunk(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        UniqueConstraint("source_id", "ordinal", name="uq_knowledge_chunks_ordinal"),
+        CheckConstraint("char_length(text) > 0", name="text_not_empty"),
+        Index("ix_knowledge_chunks_search", "search", postgresql_using="gin"),
+    )
+
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_sources.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    heading: Mapped[str | None] = mapped_column(String(300))
+    page: Mapped[int | None] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    search: Mapped[str] = mapped_column(
+        TSVECTOR, Computed(f"to_tsvector('{SEARCH_CONFIG}', coalesce(heading, '') || ' ' || text)",
+                           persisted=True))
+    # Any dimension: models differ, and a library is small enough to search exactly.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector())

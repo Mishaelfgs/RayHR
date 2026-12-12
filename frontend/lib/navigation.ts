@@ -49,7 +49,7 @@ export const NAV: NavGroup[] = [
       { title: "Leave & Attendance", href: "/leave", icon: CalendarDays, capability: "leave", description: "Leave types, balances, requests, holidays and attendance." },
       { title: "Performance", href: "/performance", icon: Target, capability: "performance", description: "Cycles, goals, KPIs, assessments and feedback." },
       { title: "Learning", href: "/learning", icon: GraduationCap, capability: "learning", description: "Programmes, courses, learning paths and certifications." },
-      { title: "Documents", href: "/documents", icon: FileText, capability: "documents", description: "Secure HR documents, templates and generation." },
+      { title: "Documents", href: "/documents", icon: FileText, capability: "documents", description: "Secure HR documents, the policy library, templates and generation." },
     ],
   },
   {

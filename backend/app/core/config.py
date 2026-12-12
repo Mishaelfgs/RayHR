@@ -87,6 +87,10 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("RAYHR_AI_API_KEY", "RAYHR_OPENAI_API_KEY"))
     ai_base_url: str | None = None
     ai_model: str | None = None  # None: the Agents SDK's default model (OpenAI only)
+    # Meaning-based policy search: an embedding model at the same provider, such as
+    # text-embedding-3-small (OpenAI) or gemini-embedding-001 (Gemini). Empty: the policy
+    # library uses keyword search only, and no document text is sent to the provider.
+    ai_embedding_model: str | None = None
     # "auto": OpenAI's Responses API for OpenAI, Chat Completions for other providers.
     ai_api: Literal["auto", "responses", "chat_completions"] = "auto"
     ai_timeout_seconds: float = Field(default=60, gt=0, le=300)
@@ -95,7 +99,8 @@ class Settings(BaseSettings):
     # default: RayHR keeps its own run history, and traces would copy HR data elsewhere.
     ai_trace_export: bool = False
 
-    @field_validator("ai_api_key", "ai_base_url", "ai_model", "redis_url", "secrets_key",
+    @field_validator("ai_api_key", "ai_base_url", "ai_model", "ai_embedding_model",
+                     "redis_url", "secrets_key",
                      "metrics_token", "otel_endpoint", mode="before")
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:

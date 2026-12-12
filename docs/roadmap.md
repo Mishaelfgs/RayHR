@@ -7,7 +7,7 @@
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
-| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
+| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | In progress: the policy library (ingestion, hybrid search, cited assistant answers) is done; analytics and insights are next |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | ✅ Done: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability, backups and a production deployment |
 
 ## Phase 3 progress
@@ -30,7 +30,7 @@
 - ✅ **Documents:** employee records and company documents with visibility levels,
   checked uploads, audited downloads, read acknowledgements and expiry tracking, plus
   letter templates that generate PDFs. Versioning, e-signature, approval-gated issuing
-  and object storage are later work; document ingestion for AI is Phase 6.
+  and object storage are later work; document ingestion for AI arrived in Phase 6.
 
 Future-dated terminations, leave accrual and carry-over, deferred from Phase 3, were
 delivered in Phase 4 as scheduled HR jobs.
@@ -59,7 +59,7 @@ delivered in Phase 4 as scheduled HR jobs.
 - ✅ **Screening summaries:** requirement-by-requirement evidence for an application,
   sent without the candidate's name or contact details, with guardrails that withhold
   any recommendation, score or mention of a protected characteristic. Advisory only.
-- ✅ **Evaluation suite:** 24 deterministic cases (routing and figures, actions per
+- ✅ **Evaluation suite:** 27 deterministic cases (routing and figures, actions per
   autonomy level, human-only refusals, prompt injection, privacy, screening neutrality)
   run against the live model from the command line or a manual GitHub workflow, with
   safety failures separated from quality ones.
@@ -67,6 +67,21 @@ delivered in Phase 4 as scheduled HR jobs.
   testing), set on the server.
 - Next: run the suite on the chosen model and act on its findings; more tools as their
   safety is worked out.
+
+## Phase 6 detail
+
+- ✅ **Policy library:** HR adds company documents with an effective date. The worker
+  reads PDF, Word and text files into passages that keep their section and page (no
+  OCR: scans and images are marked unreadable, with the reason). Everyone can search by
+  keywords, and by meaning when an embedding model is configured, with the two rankings
+  fused; only documents in effect today are searched.
+- ✅ **Cited policy answers:** the assistant's Policies specialist answers from the
+  library only, cites each passage it uses, and says when the policies don't cover a
+  question. A deterministic guardrail withholds an answer that cites a passage the search
+  didn't return; the cited passages are shown under the answer.
+- Next: workforce analytics and traceable insights; versions of a policy that replace
+  one another on their effective date; OCR for scanned documents if it can be done
+  without sending files to a third party by default.
 
 ## Phase 7 detail
 

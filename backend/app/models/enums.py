@@ -279,3 +279,10 @@ class AgentActionStatus(enum.StrEnum):
 class AccountTokenPurpose(enum.StrEnum):
     INVITE = "invite"  # first password for a newly invited account
     RESET = "reset"  # replacement password, issued by an administrator
+
+
+class KnowledgeStatus(enum.StrEnum):
+    QUEUED = "queued"            # waiting for the worker to read it
+    READY = "ready"              # searchable
+    UNSUPPORTED = "unsupported"  # no text RayHR can read (an image, a scanned PDF)
+    FAILED = "failed"            # reading it went wrong; see the detail

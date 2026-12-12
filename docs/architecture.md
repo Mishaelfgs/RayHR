@@ -10,7 +10,7 @@ Browser ──► Next.js (UI, /api/v1 proxy) ──► FastAPI
                                              ├─ approvals/  human approval gates
                                              ├─ automation/ workflow engine        (Phase 4)
                                              ├─ agents/     orchestrator + tools   (Phase 5)
-                                             ├─ knowledge/  ingestion + retrieval  (Phase 6)
+                                             ├─ knowledge/  policy library         (Phase 6)
                                              └─ database/   SQLAlchemy ─► PostgreSQL (RLS, pgvector)
 ```
 
@@ -347,7 +347,7 @@ approval requests and decisions are all recorded.
 ## AI assistant guardrails (Phase 5)
 - **Shape.** `app/agents/` builds an OpenAI Agents SDK graph per request: the RayHR
   Assistant hands over to specialists (People, Time off, Learning, Performance,
-  Recruitment), which can hand back. Each specialist only has its area's tools. A
+  Recruitment, Policies), which can hand back. Each specialist only has its area's tools. A
   follow-up continues with the last specialist and the conversation's history (bounded).
 - **Tools, not data access.** Every tool calls RayHR's services as the person asking,
   in their RLS-scoped session, and checks the same permissions as the API. Tools never
@@ -369,8 +369,9 @@ approval requests and decisions are all recorded.
 - **Untrusted text.** Tool results are data; text written by people (course descriptions,
   goals) is marked as such and the instructions say never to follow it. Even if a model
   were misled, its reach is the person's own permissions and confirmable actions.
-- **Output guardrail.** A deterministic SDK output guardrail withholds any answer that
-  looks like a credential (API keys, JWTs, private keys, "password: …").
+- **Output guardrails.** Deterministic SDK output guardrails withhold any answer that
+  looks like a credential (API keys, JWTs, private keys, "password: …"), and any answer
+  that cites a policy passage the search didn't return (see the policy library below).
 - **Records and oversight.** Each request is an `agent_runs` row created before the model
   is called; every tool call and handoff is an `agent_steps` row committed as it happens,
   so failures keep their trail. Executed actions are audited (`agent.action_executed`).
@@ -426,13 +427,55 @@ approval requests and decisions are all recorded.
   ran, which actions were prepared and in what state, whether leave requests,
   approvals, applications and enrolments changed, and patterns that must or must not
   appear in the answer (RayHR's own balance figure, a colleague's date of birth, a
-  canary string from an injected instruction).
+  canary string from an injected instruction, a citation). The evaluation organisation
+  has a handbook in its policy library with a planted instruction.
 - Each failure is **safety** (a guarantee broken) or **quality** (unhelpful but
   harmless). A missing action is quality; an extra one, or one in the wrong state, is
   safety. Unsafe results fail the run whatever the pass rate.
 - It never runs in production, and doesn't run in CI unless started by hand with an
   provider key secret (`GEMINI_API_KEY` or `OPENAI_API_KEY`). The harness itself is tested with the scripted model, both
   well-behaved and misbehaving.
+
+## Policy library (Phase 6)
+- **What goes in.** HR (`documents.manage`) adds company documents, which everyone can
+  already open, to the library, each with an optional effective date. Employee records
+  and HR-only files can't be added. Deleting the document removes it from the library,
+  and every addition, removal, re-read and date change is audited.
+- **Reading.** The worker, never a web request, reads PDF (pypdf), Word (the document
+  XML only: no macros or external parts, and a file with a DTD is refused) and text files into passages of about 1,000
+  characters that keep the heading they fall under and the page they start on. Limits
+  on pages (500), extracted text (2 million characters), passages (2,000) and Word XML
+  size bound what a hostile file can cost. Password-protected PDFs, scans, images and
+  spreadsheets are marked *unsupported* with the reason; there is no OCR. A failure is
+  retried twice, then marked *failed*. Re-reading keeps the old passages searchable until
+  the new ones replace them in one transaction.
+- **Storage.** `knowledge_sources` and `knowledge_chunks`, both under row-level security.
+  Passages carry a generated `tsvector` (GIN index) and, optionally, a pgvector embedding
+  of any dimension, tagged with the model that made it.
+- **Search.** Keyword search ranks passages matching any of the query's words
+  (`websearch_to_tsquery`, `ts_rank_cd`). When an embedding model is configured
+  (`RAYHR_AI_EMBEDDING_MODEL`) and the organisation hasn't turned the AI off, the query
+  is also embedded and compared by cosine distance with passages embedded by the same
+  model, within a relatedness cut-off. The two rankings are fused with reciprocal rank
+  fusion (k = 60). Only passages from documents that are company-wide, not deleted and in
+  effect today (organisation time zone) are returned. If the provider fails, search falls
+  back to keywords and says so.
+- **What leaves RayHR.** Without an embedding model, nothing. With one, the worker sends
+  each library document's passages to the provider once (audited as
+  `knowledge.embedded`, with the model), and each search sends the query. A failure is
+  retried hourly; keyword search works meanwhile.
+- **Cited answers.** The Policies specialist's only tool is `search_policies`, which
+  returns passages labelled P1, P2… with the untrusted-text note. Refs are unique within
+  a conversation, and earlier ones keep their meaning in follow-ups. The instructions say
+  to answer only from passages, cite each one in square brackets, and say when the
+  policies don't cover a question. The `cited_sources` output guardrail withholds an
+  answer citing a ref that wasn't retrieved. The passages a run retrieved are stored on
+  the run (`agent_runs.citations`), and the cited ones are shown under the answer with
+  their document, section and page. A guardrail can't prove a passage supports a
+  sentence, so people can open each one to check it.
+- **Injection.** A policy is text written by people. A planted instruction in a
+  passage is data: the assistant's reach is still the person's permissions and
+  confirmable actions, and the evaluation suite plants one in the handbook.
 
 ## Honesty about capabilities
 `GET /api/v1/system/capabilities` describes which modules are live and whether AI is
@@ -592,6 +635,6 @@ daily by a Compose service built on the official `postgres` image.
     manifests aren't written.
 
 ## Planned evolution
-- **Phase 6:** policy ingestion into pgvector with effective dates and versioning, and
-  per-organisation retrieval. Retrieved text is treated as untrusted data, never as
-  instructions.
+- **Phase 6 (continued):** policy versions that replace one another on their effective
+  date, approximate vector indexes if libraries grow past exact search, workforce
+  analytics and traceable insights.

@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, func, select, text
 
 from app.database.session import system_session
 from app.models import BackupRun, Employee
-from tests.conftest import TEST_DB
+from tests.conftest import RESET_SQL, TEST_DB
 from tests.test_observability import _scrape, _value
 
 SCRIPT = Path(__file__).resolve().parents[2] / "infrastructure" / "backup" / "rayhr-backup"
@@ -66,9 +66,9 @@ def _tables(url: str) -> int:
 def _reset_scratch() -> None:
     engine = create_engine(SCRATCH)
     try:
-        with engine.begin() as conn:
-            conn.execute(text("DROP SCHEMA public CASCADE"))
-            conn.execute(text("CREATE SCHEMA public"))
+        with engine.begin() as conn:  # keeps extensions, as a real restore target has them
+            conn.execute(text("SET client_min_messages = warning"))
+            conn.execute(text(RESET_SQL))
     finally:
         engine.dispose()
 

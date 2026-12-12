@@ -118,7 +118,7 @@ def run(ctx: AgentContext, start: str, items: list) -> RunResult:
     agents = registry.build(ctx.level)
     ctx.agent = start if start in agents else registry.ASSISTANT
     ctx.agents_used = [ctx.agent]
-    config = _config("RayHR assistant", [registry.no_secrets],
+    config = _config("RayHR assistant", registry.GUARDRAILS,
                      ModelSettings(parallel_tool_calls=False))
     return Runner.run_sync(agents[ctx.agent], items, context=ctx, max_turns=s.ai_max_turns,
                            hooks=_Hooks(), run_config=config)
