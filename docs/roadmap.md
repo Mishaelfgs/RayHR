@@ -7,7 +7,7 @@
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
-| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | In progress: the policy library (ingestion, hybrid search, cited assistant answers) is done; analytics and insights are next |
+| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | In progress: the policy library (ingestion, hybrid search, cited assistant answers) and workforce analytics with traceable insights are done; scheduled and exportable reports are next |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | ✅ Done: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability, backups and a production deployment |
 
 ## Phase 3 progress
@@ -79,9 +79,17 @@ delivered in Phase 4 as scheduled HR jobs.
   library only, cites each passage it uses, and says when the policies don't cover a
   question. A deterministic guardrail withholds an answer that cites a passage the search
   didn't return; the cited passages are shown under the answer.
-- Next: workforce analytics and traceable insights; versions of a policy that replace
-  one another on their effective date; OCR for scanned documents if it can be done
-  without sending files to a third party by default.
+- ✅ **Workforce analytics:** workforce, recruitment, leave, performance and learning
+  figures for 3 to 24 months, by department, against the previous period. Every figure
+  is SQL or plain arithmetic; groups under 5 people are withheld. Each section is shown
+  to people who can already see its records.
+- ✅ **Traceable insights:** fixed rules with stated thresholds raise insights that list
+  the figures behind them and how they were worked out. An optional AI briefing
+  summarises them, citing each figure; guardrails withhold one that cites or states a
+  figure it wasn't given, or recommends dismissal, discipline or a pay cut.
+- Next: scheduled and exportable reports; versions of a policy that replace one another
+  on their effective date; OCR for scanned documents if it can be done without sending
+  files to a third party by default.
 
 ## Phase 7 detail
 

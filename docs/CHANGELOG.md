@@ -2,6 +2,66 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.22.0] - 2026-12-12 - Phase 6 (part 2): workforce analytics
+
+Phase 6 now has its policy library and its analytics with traceable insights. Scheduled
+and exportable reports are the part still planned.
+
+### Added
+- **Workforce Intelligence** (Intelligence › Workforce Intelligence) replaces the planned
+  page with live analytics for the last 3, 6, 12 or 24 months, for the organisation or
+  one department, each compared with the period before.
+  - **Workforce:** headcount at each month end, hires and exits, turnover (exits divided
+    by average month-end headcount), first-year leavers, and a department table; length
+    of service and employment type for current employees.
+  - **Recruitment:** the pipeline by the furthest stage each application reached, with
+    the share of the stage before; median days to hire; where applicants came from; the
+    longest-open vacancies.
+  - **Leave:** approved days by month and type, days per employee by department, requests
+    awaiting a decision and leave starting in the next 30 days.
+  - **Performance:** submitted manager ratings, review cycle completion, goals due in the
+    period by status, and overdue goals.
+  - **Learning:** mandatory-training compliance overall and by department, overdue
+    assignments, certifications expiring within 60 days, and completions by month.
+  - Each tab is shown to people who can already see that area's records: line managers
+    see the workforce tab; employees don't see the page.
+  - Every chart can be switched to a table.
+- **Small groups are withheld.** Rates and breakdowns for fewer than 5 people (turnover,
+  leave by type, rating distributions, department compliance) say "Not shown" instead of
+  a figure, so no one can be singled out.
+- **Insights** from fixed rules with stated thresholds: turnover rising or falling, a
+  department with twice the organisation's turnover, many first-year leavers, a 10%
+  change in headcount, vacancies open over 60 days, few offers accepted, slower hiring,
+  more leave per person (overall or in a department), review cycles behind after their
+  due date, many goals at risk, low or uneven mandatory-training compliance, overdue
+  training and expiring certifications. Each lists the figures it rests on and how it
+  was worked out, and is numbered (I1, I2…) by severity.
+- **AI briefings** (optional, advisory). On request, the AI writes a short summary of the
+  figures and insights for the current view, citing them (M1…, I1…).
+  - It sees only aggregated figures: no names, records or free text.
+  - It has no tools and can't change anything.
+  - Guardrails withhold a briefing that cites a figure it wasn't given, states a number
+    that isn't among the figures, or recommends dismissal, redundancy, discipline,
+    demotion or a pay cut.
+  - Briefings are stored with the figures they were written from. They're marked out of
+    date when the figures change, and shown only to people who can see every section
+    they draw on. Each request is audited and counts towards the AI daily limit.
+- `GET /api/v1/analytics`, `GET /api/v1/analytics/briefings` and
+  `POST /api/v1/analytics/briefings` (`analytics.read`; briefings also need
+  `agents.use`).
+- Development fixtures add a year of approved leave history, so the leave charts have
+  something to show.
+
+### Changed
+- The capabilities endpoint and navigation describe Workforce Intelligence as live.
+- The Command Centre's charts share their card, tooltip and axis pieces with the new
+  page.
+- A test checks that every tenant table has forced row-level security.
+
+### Upgrading
+- Migration `0018` adds `analytics_briefings`, under row-level security.
+- Version 0.22.0.
+
 ## [0.21.0] - 2026-12-12 - Phase 6 (part 1): policy library
 
 ### Added

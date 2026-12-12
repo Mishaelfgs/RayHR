@@ -50,23 +50,26 @@ function Nothing({ text }: { text: string }) {
   return <p className="text-muted-foreground py-12 text-center text-sm">{text}</p>;
 }
 
-/** Ranked or naturally ordered horizontal bars in one hue, the value at each bar's end. */
-function HBars({ rows, name, unit = "", rowHeight = 34 }: { rows: Row[]; name: string; unit?: string; rowHeight?: number }) {
+/** Ranked or naturally ordered horizontal bars in one hue, the value printed at each bar's
+ *  end (a zero prints too). Plain HTML so every row keeps its label and figure. */
+function HBars({ rows, name, unit = "" }: { rows: Row[]; name: string; unit?: string }) {
+  const max = Math.max(0, ...rows.map((r) => r.value));
   return (
-    <div style={{ height: Math.max(120, rows.length * rowHeight) }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 44, left: 0, bottom: 0 }} barCategoryGap={6}>
-          <XAxis type="number" hide domain={[0, "dataMax"]} />
-          <YAxis type="category" dataKey="label" {...axis} width={128} tick={{ fill: "var(--foreground)", fontSize: 12 }} />
-          <Tooltip cursor={{ fill: "var(--muted)", opacity: 0.6 }}
-                   content={<ChartTooltip unit={unit} title={(l) => rows.find((r) => r.label === l)?.hint ?? l} />} />
-          <Bar dataKey="value" name={name} fill="var(--chart-1)" radius={[0, 4, 4, 0]} maxBarSize={18} isAnimationActive={false}>
-            <LabelList dataKey="value" position="right" fill="var(--muted-foreground)" fontSize={11}
-                       formatter={(v: unknown) => `${v}${unit}`} />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <ul className="space-y-2" aria-label={name}>
+      {rows.map((r) => (
+        <li key={r.key} className="grid grid-cols-[minmax(0,8rem)_1fr] items-center gap-3"
+            title={`${r.hint ?? r.label}: ${r.value}${unit}`}>
+          <span className="truncate text-right text-xs">{r.label}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            {r.value > 0 && (
+              <span aria-hidden className="bg-chart-1 h-[18px] shrink-0 rounded-r-[4px]"
+                    style={{ width: `calc((100% - 3rem) * ${max > 0 ? r.value / max : 0})` }} />
+            )}
+            <span className="text-muted-foreground text-xs tabular-nums">{num(r.value)}{unit}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -120,7 +123,7 @@ export function WorkforceTab({ an }: { an: Analytics }) {
               <AreaChart data={trend} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
                 <XAxis dataKey="month" {...axis} tickFormatter={(m) => monthFmt.format(toMonthDate(m))} interval="preserveStartEnd" />
-                <YAxis {...axis} allowDecimals={false} domain={["dataMin - 2", "dataMax + 2"]} />
+                <YAxis {...axis} allowDecimals={false} domain={[0, "auto"]} />
                 <Tooltip cursor={{ stroke: "var(--muted-foreground)" }} content={<ChartTooltip title={(m) => monthYearFmt.format(toMonthDate(m))} />} />
                 <Area type="monotone" dataKey="headcount" name="Headcount" stroke="var(--chart-1)" strokeWidth={2}
                       fill="var(--chart-1)" fillOpacity={0.1} dot={false} isAnimationActive={false}
@@ -380,6 +383,11 @@ export function PerformanceTab({ pf, an }: { pf: PerformanceAnalytics; an: Analy
               </ResponsiveContainer>
             </div>
           </ChartCard>
+        ) : pf.ratings_recorded === 0 ? (
+          <Card>
+            <CardHeader><div><CardTitle>Ratings</CardTitle><CardDescription>Manager ratings (1 to 5) submitted in the period</CardDescription></div></CardHeader>
+            <CardContent className="pt-1"><Nothing text="No manager ratings were submitted in this period." /></CardContent>
+          </Card>
         ) : (
           <Withheld title="Ratings" reason={`${pf.ratings_recorded} ${pf.ratings_recorded === 1 ? "rating was" : "ratings were"} recorded in this selection; distributions of fewer than ${an.min_group} aren't shown, so no one's rating can be inferred.`} />
         )}

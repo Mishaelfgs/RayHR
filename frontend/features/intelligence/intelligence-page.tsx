@@ -152,7 +152,7 @@ function Overview({ an, view, onOpen }: { an: Analytics; view: AnalyticsView; on
       </div>
       <div className="grid gap-5 xl:grid-cols-5">
         <InsightList insights={an.insights} onOpen={onOpen} className="xl:col-span-3" />
-        <BriefingPanel view={view} className="xl:col-span-2" />
+        <BriefingPanel view={view} className="xl:col-span-2 xl:self-start" />
       </div>
     </>
   );
@@ -175,7 +175,7 @@ function InsightList({ insights, onOpen, className }: {
           <CardDescription>Raised by fixed rules with stated thresholds, never by AI. Each shows the figures it rests on.</CardDescription>
         </div>
       </CardHeader>
-      <CardContent className="pt-1">
+      <CardContent className="pt-3">
         {insights.length === 0 ? (
           <EmptyState icon={ShieldCheck} title="Nothing flagged for this view"
                       description="None of the rules' thresholds was met by the figures you can see for this period and department." />
