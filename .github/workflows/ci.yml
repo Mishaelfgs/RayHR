@@ -51,6 +51,12 @@ jobs:
           sudo apt-get install -y -q postgresql-client-16
           echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/16/bin/pg_dump --version && age --version && jq --version
+      - name: Install text recognition
+        # Scanned PDFs and images in the policy library are read with Tesseract and Poppler,
+        # as in the backend image.
+        run: |
+          sudo apt-get install -y -q tesseract-ocr tesseract-ocr-eng poppler-utils
+          tesseract --version | head -1 && pdftoppm -v 2>&1 | head -1
       - run: uv sync --frozen
       - run: uv run ruff check app tests migrations
       - name: Audit dependencies for known vulnerabilities
@@ -63,6 +69,8 @@ jobs:
           RAYHR_TEST_REDIS_URL: redis://localhost:6379/1
           # Backups are made, encrypted, restored and checked for real.
           RAYHR_TEST_RESTORE_DATABASE_URL: postgresql+psycopg://rayhr:rayhr@localhost:5432/rayhr_restore_test
+          # Text recognition is tested for real: its tests fail rather than skip.
+          RAYHR_TEST_REQUIRE_OCR: "1"
       - name: Back up and restore-check the test database with the backup image
         working-directory: .
         run: |
@@ -142,7 +150,11 @@ jobs:
           done
           docker compose ps -a
       - name: Preflight
-        run: docker compose run --rm --no-deps backend python -m app.manage check
+        run: |
+          docker compose run --rm --no-deps -T backend python -m app.manage check \
+            | tee "$RUNNER_TEMP/preflight.txt"
+          # The image reads a scanned test page with its own Tesseract.
+          grep -q "ok    Text recognition reads scanned policies (eng)" "$RUNNER_TEMP/preflight.txt"
       - name: Smoke test through Caddy
         run: ./smoke-test --insecure https://localhost
       - name: First organisation, invitation and sign-in through Caddy

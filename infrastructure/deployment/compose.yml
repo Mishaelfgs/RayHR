@@ -58,6 +58,8 @@ x-backend-env: &backend-env
   RAYHR_AI_MODEL: ${RAYHR_AI_MODEL:-}
   RAYHR_AI_EMBEDDING_MODEL: ${RAYHR_AI_EMBEDDING_MODEL:-}
   RAYHR_AI_API: ${RAYHR_AI_API:-auto}
+  RAYHR_OCR_ENABLED: ${RAYHR_OCR_ENABLED:-true}
+  RAYHR_OCR_LANGUAGES: ${RAYHR_OCR_LANGUAGES:-eng}
   RAYHR_METRICS_TOKEN: ${RAYHR_METRICS_TOKEN:-}
   RAYHR_OTEL_ENDPOINT: ${RAYHR_OTEL_ENDPOINT:-}
   RAYHR_OTEL_SAMPLE_RATIO: ${RAYHR_OTEL_SAMPLE_RATIO:-0.1}
@@ -140,7 +142,8 @@ services:
         condition: service_healthy
 
   worker:
-    # Workflows, scheduled HR jobs and email delivery. Run exactly one.
+    # Workflows, scheduled HR jobs, email delivery and reading policy library documents
+    # (text recognition of scans runs here, with its temporary files in /tmp). Run exactly one.
     <<: [*locked-down, *backend-image]
     command: ["python", "-m", "app.automation.worker"]
     environment: *backend-env

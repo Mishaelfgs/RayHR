@@ -404,7 +404,8 @@ def search_policies(ctx: Ctx, query: str) -> dict:
     """Search the company's policy library (handbook, policies, procedures) for passages
     about a topic. Use a short query with the key words, e.g. "carry over annual leave".
     Returns passages with a ref (P1, P2…) to cite, from the version of each policy in
-    effect today; changes_on says when a new version of that policy takes effect."""
+    effect today; changes_on says when a new version of that policy takes effect, and
+    recognised_from_scan that the text was read from a scanned page."""
     c = ctx.context
     needs(c, "documents.access", "documents.manage", any_of=True)
     query = " ".join(query.split())[:200]
@@ -416,12 +417,14 @@ def search_policies(ctx: Ctx, query: str) -> dict:
         ref = c.cite({"chunk_id": str(h.chunk_id), "document_id": str(h.document_id),
                       "title": h.title, "heading": h.heading, "page": h.page, "text": h.text,
                       "effective_from": h.effective_from.isoformat() if h.effective_from
-                      else None, "policy": h.policy})
+                      else None, "policy": h.policy, "ocr": h.ocr})
         passage = {"ref": ref, "policy": h.policy, "document": h.title,
                    "section": h.heading, "page": h.page, "effective_from": h.effective_from,
                    "text": h.text}
         if h.changes_on:
             passage["changes_on"] = h.changes_on
+        if h.ocr:
+            passage["recognised_from_scan"] = True
         passages.append(passage)
     if not passages:
         return {"passages": [], "note": "Nothing in the policy library matches. Say the "

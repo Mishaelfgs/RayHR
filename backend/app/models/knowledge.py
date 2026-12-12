@@ -6,7 +6,9 @@ effect. On any day the policy's version in effect is the latest one whose date h
 and only that version is searched: earlier ones are history, later ones are scheduled.
 
 The worker reads each source into chunks: passages of a few paragraphs with the page or
-section they came from, so every search result can cite its place. Chunks carry a
+section they came from, so every search result can cite its place. Scanned pages and
+images are read by text recognition on the server; their chunks say so, because a
+recognised character can be wrong. Chunks carry a
 full-text index and, when an embedding model is configured, an embedding for
 meaning-based search (pgvector). All three tables are under row-level security.
 """
@@ -16,6 +18,7 @@ from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Computed,
     Date,
@@ -23,6 +26,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -74,6 +78,14 @@ class KnowledgeSource(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMix
     detail: Mapped[str | None] = mapped_column(Text)  # why it's unsupported or failed
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     page_count: Mapped[int | None] = mapped_column(Integer)
+    # Pages read by text recognition, and Tesseract's mean confidence in their words.
+    ocr_pages: Mapped[int] = mapped_column(Integer, nullable=False, default=0,
+                                           server_default="0")
+    ocr_confidence: Mapped[int | None] = mapped_column(SmallInteger)
+    # Scanned pages that couldn't be read because text recognition isn't available here:
+    # read again once it is.
+    needs_ocr: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                            server_default="false")
     # The model this source's embeddings came from; None while it's keyword-only.
     embedding_model: Mapped[str | None] = mapped_column(String(120))
     embedding_error: Mapped[str | None] = mapped_column(Text)
@@ -105,6 +117,8 @@ class KnowledgeChunk(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
     heading: Mapped[str | None] = mapped_column(String(300))
     page: Mapped[int | None] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    ocr: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                      server_default="false")  # recognised from a scan
     search: Mapped[str] = mapped_column(
         TSVECTOR, Computed(f"to_tsvector('{SEARCH_CONFIG}', coalesce(heading, '') || ' ' || text)",
                            persisted=True))

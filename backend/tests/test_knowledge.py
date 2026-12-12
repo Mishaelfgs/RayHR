@@ -101,7 +101,8 @@ def concept_embedder(calls: list | None = None):
 # --- Reading files -------------------------------------------------------------------------
 
 def test_reads_text_with_headings():
-    blocks, pages = extract(HANDBOOK.encode(), "text/plain")
+    read = extract(HANDBOOK.encode(), "text/plain")
+    blocks, pages = read.blocks, read.pages
     assert pages is None
     found = passages(blocks)
     assert [p.heading for p in found] == ["Annual leave", "Sick leave", "Expenses"]
@@ -113,7 +114,8 @@ def test_reads_pdf_pages_and_headings():
             "SICK LEAVE\n\nTell your manager before 10am on the first day of sickness.\n\n"
             + "\n\n".join(f"Paragraph {i} explains another rule in some detail." for i in range(80))
             + "\n\nEXPENSES\n\nClaim within 30 days.")
-    blocks, pages = extract(render_text_pdf("Staff handbook", body), PDF)
+    read = extract(render_text_pdf("Staff handbook", body), PDF)
+    blocks, pages = read.blocks, read.pages
     assert pages and pages > 1
     found = passages(blocks)
     assert found[0].heading == "ANNUAL LEAVE" and found[0].page == 1
@@ -127,25 +129,26 @@ def test_reads_docx_heading_styles():
     data = docx([("Title", "Leave policy"), ("Heading1", "Parental leave"),
                  (None, "Birth parents get 26 weeks of leave. Partners get two weeks."),
                  ("Heading2", "Pay"), (None, "The first six weeks are paid at 90%.")])
-    found = passages(extract(data, DOCX)[0])
+    found = passages(extract(data, DOCX).blocks)
     assert [(p.heading, p.text[:12]) for p in found] == [
         ("Parental leave", "Birth parent"), ("Pay", "The first si")]
 
 
 def test_passages_stay_within_limits():
     text = ("This sentence is about the policy. " * 200) + "x" * 5000
-    found = passages(extract(text.encode(), "text/plain")[0])
+    found = passages(extract(text.encode(), "text/plain").blocks)
     assert found and all(0 < len(p.text) <= HARD for p in found)
     raw = b"Rules\x00 for \x07everyone apply to all staff here."
-    clean = passages(extract(raw, "text/plain")[0])
+    clean = passages(extract(raw, "text/plain").blocks)
     assert clean[0].text == "Rules for everyone apply to all staff here."
 
 
 def test_unreadable_files_say_why():
-    with pytest.raises(Unreadable, match="Images and spreadsheets"):
-        extract(b"\x89PNG...", "image/png")
-    with pytest.raises(Unreadable, match="scanned PDF"):
-        extract(render_text_pdf("Title only", ""), PDF)
+    with pytest.raises(Unreadable, match="Spreadsheets can't be searched"):
+        extract(b"PK\x03\x04", "application/vnd.openxmlformats-officedocument.spreadsheetml"
+                ".sheet")
+    with pytest.raises(Unreadable, match="No readable text was found. Upload a PDF exported"):
+        extract(render_text_pdf("Title only", ""), PDF)  # no text and no scanned pages
     with pytest.raises(Unreadable, match="couldn't be read"):
         extract(b"%PDF-1.4 garbage", PDF)
     with pytest.raises(Unreadable, match="Word document"):
@@ -264,12 +267,15 @@ def test_deleting_the_document_removes_it(login, org, no_embeddings):
 
 def test_unsupported_file(login, org, no_embeddings):
     hr = login(org.users["hr_manager"])
-    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-    doc = upload(hr, "Org chart", "chart.png", png, "image/png")
+    sheet = io.BytesIO()
+    with zipfile.ZipFile(sheet, "w") as z:
+        z.writestr("xl/workbook.xml", "<workbook/>")
+    doc = upload(hr, "Pay bands", "bands.xlsx", sheet.getvalue(),
+                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     hr.post(f"{API}/sources", json={"document_id": doc})
     index()
     [src] = hr.get(f"{API}/sources").json()
-    assert src["status"] == "unsupported" and "Images" in src["detail"]
+    assert src["status"] == "unsupported" and "Spreadsheets" in src["detail"]
     assert src["chunk_count"] == 0
 
 

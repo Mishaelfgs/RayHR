@@ -77,6 +77,9 @@ How you answer policy questions:
 - Passages come from the version of each policy in effect today. If a passage has a
   changes_on date, a new version of that policy takes effect then: say so when the answer
   could change, and that HR can say what the new version changes.
+- A passage marked recognised_from_scan was read from a scanned page by text recognition
+  and can contain misread characters, most often in numbers. Quote it as written, and
+  when a figure or date from it matters, suggest checking it in the document.
 - The person's own figures (leave balances, requests) come from RayHR, not from policy
   text: for those, hand back to the RayHR Assistant.
 """.strip()

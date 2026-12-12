@@ -5,6 +5,7 @@ Nothing secret is hard-coded here; development defaults are deliberately unusabl
 in production (see ``Settings.validate_for_production``).
 """
 
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -98,6 +99,27 @@ class Settings(BaseSettings):
     # Send traces of agent runs to OpenAI's tracing dashboard (OpenAI only). Off by
     # default: RayHR keeps its own run history, and traces would copy HR data elsewhere.
     ai_trace_export: bool = False
+
+    # Text recognition (OCR) for scanned PDFs and images in the policy library, run on this
+    # server with Tesseract and Poppler: nothing is sent anywhere. Languages are Tesseract
+    # codes joined by "+", such as "eng" or "eng+fra", each with its language data
+    # installed (the tesseract-ocr-<code> package). A page whose words Tesseract is less
+    # confident in than ocr_min_confidence (percent) isn't searched.
+    ocr_enabled: bool = True
+    ocr_languages: str = "eng"
+    ocr_max_pages: int = Field(default=50, ge=1, le=500)
+    ocr_min_confidence: int = Field(default=55, ge=0, le=100)
+    ocr_page_timeout_seconds: float = Field(default=60, gt=0, le=600)
+    ocr_document_timeout_seconds: float = Field(default=600, gt=0, le=900)
+
+    @field_validator("ocr_languages")
+    @classmethod
+    def _ocr_languages(cls, v: str) -> str:
+        v = v.strip()
+        if not re.match(r"^[A-Za-z_]{3,20}(\+[A-Za-z_]{3,20}){0,5}$", v):
+            raise ValueError("RAYHR_OCR_LANGUAGES must be Tesseract language codes joined "
+                             "by '+', such as eng or eng+fra")
+        return v
 
     @field_validator("ai_api_key", "ai_base_url", "ai_model", "ai_embedding_model",
                      "redis_url", "secrets_key",

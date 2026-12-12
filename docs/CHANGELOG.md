@@ -2,6 +2,59 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.25.0] - 2026-12-12 - Phase 6: text recognition for scanned documents
+
+Scanned PDFs and photographed or scanned images in the policy library can now be
+searched. They're read on the server by Tesseract, so no document is sent anywhere,
+and anything read from a scan is marked so people check figures against the original.
+
+### Added
+- **Text recognition (OCR).** The worker reads scanned PDF pages and PNG or JPEG
+  images with Tesseract and Poppler, installed in the backend image. A PDF with both
+  typed and scanned pages is read as one document, in page order.
+- **Confidence, not guesswork.** Each page's recognition confidence is checked against
+  `RAYHR_OCR_MIN_CONFIDENCE` (55%). Pages below it aren't searched, and the library says
+  which ones and asks for a clearer scan; if none is clear enough, the document is
+  marked unreadable with how sure recognition was.
+- **Marked as read from a scan.** The library shows a *Text recognition* badge with the
+  pages read and the confidence. Search results and the assistant's citations say
+  "Recognised from a scanned page: check figures and dates against the document". The
+  assistant is told such passages may contain misread numbers and to suggest checking
+  the document when a figure or date matters.
+- **Waiting for OCR.** On a server without Tesseract (or with it turned off), scans are
+  marked unreadable with the reason and the typed pages of a mixed PDF are still
+  searched. Once text recognition works, the worker reads them again by itself; scans
+  already in the library are picked up after upgrading.
+- **Preflight.** `python -m app.manage check` reads a test page and reports whether text
+  recognition works. CI installs Tesseract, runs the OCR tests against it, and checks
+  the production image's preflight.
+- **Settings.** `RAYHR_OCR_ENABLED`, `RAYHR_OCR_LANGUAGES` (Tesseract codes such as
+  `eng+fra`; the image's `OCR_LANGUAGES` build argument installs them),
+  `RAYHR_OCR_MAX_PAGES`, `RAYHR_OCR_MIN_CONFIDENCE`, `RAYHR_OCR_PAGE_TIMEOUT_SECONDS`
+  and `RAYHR_OCR_DOCUMENT_TIMEOUT_SECONDS`.
+
+### Changed
+- **The worker reads documents on a thread of its own**, so a long scan doesn't hold
+  up emails, approvals or scheduled jobs. Reading holds no database lock: the result is
+  stored only if the document is still waiting for it, so deleting or re-dating it
+  mid-read is safe. The read lease is now 20 minutes.
+- Unsupported files are named more precisely: spreadsheets can't be searched;
+  password-protected PDFs are still refused.
+
+### Security
+- Tesseract and `pdftoppm` run as subprocesses with a minimal environment (no
+  `RAYHR_` settings or keys), one thread, memory and CPU limits where `prlimit` is
+  available, timeouts per page and per document, and a private temporary folder deleted
+  as each page is done. Images over 40 megapixels are refused from their header, before
+  decoding.
+- Text read from a scan is untrusted like any other policy text: it can't change what
+  the assistant may do.
+
+### Migration
+- `0021`: `ocr_pages`, `ocr_confidence` and `needs_ocr` on `knowledge_sources`, `ocr` on
+  `knowledge_chunks`. Scanned PDFs and images already marked unsupported are flagged to
+  be read once OCR is available.
+
 ## [0.24.0] - 2026-12-12 - Phase 6: policy versions
 
 A policy can now have versions that replace one another on the dates they take effect.

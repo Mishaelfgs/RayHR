@@ -71,8 +71,8 @@ delivered in Phase 4 as scheduled HR jobs.
 ## Phase 6 detail
 
 - ✅ **Policy library:** HR adds company documents with an effective date. The worker
-  reads PDF, Word and text files into passages that keep their section and page (no
-  OCR: scans and images are marked unreadable, with the reason). Everyone can search by
+  reads PDF, Word and text files into passages that keep their section and page.
+  Everyone can search by
   keywords, and by meaning when an embedding model is configured, with the two rankings
   fused; only documents in effect today are searched.
 - ✅ **Policy versions:** library documents are versions of named policies and replace
@@ -80,6 +80,12 @@ delivered in Phase 4 as scheduled HR jobs.
   effect today and say when a new one is coming; a daily job records each version the
   day it comes in and tells HR, warning by email when it can't be read. An unreadable new
   version never brings back the one it replaced.
+- ✅ **Text recognition (OCR):** scanned PDF pages and PNG or JPEG images are read by
+  Tesseract inside the worker, so no document leaves the server. Pages it can't read
+  with enough confidence are left out with a note rather than searched as guesswork;
+  passages read from a scan are marked in results, citations and for the assistant, which
+  is told figures may be misread. A server without OCR keeps scans waiting and reads
+  them once it's installed.
 - ✅ **Cited policy answers:** the assistant's Policies specialist answers from the
   library only, cites each passage it uses, and says when the policies don't cover a
   question. A deterministic guardrail withholds an answer that cites a passage the search
@@ -98,8 +104,7 @@ delivered in Phase 4 as scheduled HR jobs.
   Preview before running; files kept for 30 days with every download audited; weekly or
   monthly schedules that run with their owner's permissions and send recipients a link,
   never the data. Files never contain formulas.
-- Next: OCR for scanned documents if it can be done without sending files to a third
-  party by default; reports people define themselves from the same safe building blocks.
+- Next: reports people define themselves from the same safe building blocks.
 
 ## Phase 7 detail
 

@@ -44,7 +44,7 @@ in control of every sensitive decision.
 | Performance: review cycles, goals with check-ins, self-assessment → manager review → acknowledgement, with human-only ratings and private drafts | ✅ tested; calibration and 360 feedback are planned |
 | Learning: course catalogue, self-enrolment and assignment, completions verified by the line manager or HR, certificate expiry, mandatory-training compliance with bulk assignment | ✅ tested; skills tracking and learning paths are planned |
 | Documents: employee records and company documents with four visibility levels, checked uploads, audited downloads, read acknowledgements, expiry tracking, and letter templates that generate PDFs from the employee record | ✅ tested; versioning, e-signature and approval-gated issuing are planned |
-| Policy library: HR adds company documents (PDF, Word, text) as policies, each with versions that replace one another on the dates they take effect (search and the assistant use the version in effect today, results say when a new one is coming, and HR is told the day it comes in, with a warning if it can't be read); the worker reads them into passages with their section and page; everyone can search them by keywords, and by meaning when an embedding model is configured; the assistant's Policies specialist answers from them and cites each passage, and a guardrail withholds any answer citing a passage the search didn't return | ✅ tested (keyword search always; meaning search with a stand-in provider); no OCR, so scans and images are marked as unreadable |
+| Policy library: HR adds company documents (PDF, Word, text) as policies, each with versions that replace one another on the dates they take effect (search and the assistant use the version in effect today, results say when a new one is coming, and HR is told the day it comes in, with a warning if it can't be read); the worker reads them into passages with their section and page, reading scanned pages and PNG or JPEG images by text recognition on the server (pages too unclear to trust are left out and named, and recognised passages are marked so search and the assistant flag possible misreadings); everyone can search them by keywords, and by meaning when an embedding model is configured; the assistant's Policies specialist answers from them and cites each passage, and a guardrail withholds any answer citing a passage the search didn't return | ✅ tested (keyword search always; meaning search with a stand-in provider; text recognition with Tesseract) |
 | Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested |
 | Scheduled HR jobs run by the worker: future-dated terminations end on the day after the last day, unused leave carries over each 1 January up to each type's limit and expires at its deadline; monthly leave accrual; job history with retry and failure alerts | ✅ tested |
 | Email delivery: approval requests and decisions, workflow failure alerts and workflow steps set to email are sent over SMTP by the worker, with retries, a delivery log in the Studio, a per-person on/off setting and a test email | ✅ tested against a local SMTP server; needs your SMTP settings to send |
@@ -84,6 +84,9 @@ docs/               architecture, deployment runbook, roadmap, changelog
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
 - Node.js 22+
 - PostgreSQL 16, either from Docker (`pgvector/pgvector:pg16`) or a local install
+- Optional, to read scanned PDFs and images in the policy library: Tesseract with English
+  language data and Poppler's utilities (`apt install tesseract-ocr tesseract-ocr-eng
+  poppler-utils`, or `brew install tesseract poppler`). The backend image includes them.
 
 ### 1. Configure
 ```bash
@@ -114,7 +117,7 @@ uv sync
 uv run alembic upgrade head
 uv run python -m app.database.fixtures      # optional: labelled development data
 uv run uvicorn app.main:app --reload --port 8000
-uv run python -m app.automation.worker       # in a second terminal: runs workflows and scheduled jobs, sends email
+uv run python -m app.automation.worker       # in a second terminal: runs workflows and scheduled jobs, sends email, reads policy documents
 ```
 Workflow runs only move while the worker is running. The Automation Studio warns when
 runs are due and no worker has picked them up.
@@ -150,7 +153,7 @@ refuses to run when `RAYHR_ENVIRONMENT=production`.
 
 ## Testing
 ```bash
-cd backend && uv run pytest                  # 282 tests: auth, SSO, user admin, RBAC, tenant isolation, rate limits and hardening, observability, backups, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, policy library and versions, analytics, reports, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
+cd backend && uv run pytest                  # 297 tests: auth, SSO, user admin, RBAC, tenant isolation, rate limits and hardening, observability, backups, approvals, audit, dashboard, lifecycle, leave, attendance, learning, documents, policy library and versions, text recognition, analytics, reports, automation, email, scheduled jobs, AI assistant, AI provider choice, screening, evaluation harness, recruitment, performance
 cd backend && uv run ruff check app tests migrations
 cd frontend && npm run lint && npm run typecheck && npm run build
 ```
@@ -351,6 +354,7 @@ services and keys that are **not needed yet**:
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
 | Object storage (S3-compatible) | Later | Document files are stored in Postgres under RLS, and are in every backup. |
 | `RAYHR_AI_EMBEDDING_MODEL` | Optional, for meaning-based policy search | An embedding model at the same provider as the assistant: `text-embedding-3-small` (OpenAI) or `gemini-embedding-001` (Gemini). Without it the policy library searches by keywords and no document text is sent to the provider. With it, the worker sends passages of library documents to the provider once (recorded in the audit trail), and each search sends the query. |
+| Tesseract and Poppler (`RAYHR_OCR_*`) | Optional, to search scans | Text recognition for scanned PDFs and images in the policy library, run on the server: nothing is sent anywhere. The backend image includes English; build it with `--build-arg OCR_LANGUAGES="eng fra"` and set `RAYHR_OCR_LANGUAGES=eng+fra` for more. `RAYHR_OCR_MAX_PAGES` (50) caps scanned pages per document, `RAYHR_OCR_MIN_CONFIDENCE` (55) leaves out pages Tesseract is less sure of, and `RAYHR_OCR_ENABLED=false` turns it off. `python -m app.manage check` reads a test page to show it works. |
 | pgvector | Now (the policy library) | Enabled by the Postgres init script in the Docker images. On a database you set up yourself, a superuser runs `CREATE EXTENSION vector;` in it before migrating; migration `0017` tries and says so if it can't. |
 
 ## Further reading
