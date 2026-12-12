@@ -29,6 +29,7 @@ class DocumentRead(ORMModel):
     can_acknowledge: bool = False
     can_delete: bool = False
     expired: bool = False
+    in_library: bool = False  # in the searchable policy library
 
 
 class DeleteInput(BaseModel):

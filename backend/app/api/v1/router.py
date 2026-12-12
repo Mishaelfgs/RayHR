@@ -8,6 +8,7 @@ from app.api.v1 import (
     documents,
     email,
     governance,
+    knowledge,
     learning,
     leave,
     people,
@@ -33,6 +34,7 @@ api_router.include_router(performance.router)
 api_router.include_router(attendance.router)
 api_router.include_router(learning.router)
 api_router.include_router(documents.router)
+api_router.include_router(knowledge.router)
 api_router.include_router(automation.router)
 api_router.include_router(email.router)
 api_router.include_router(agents.router)

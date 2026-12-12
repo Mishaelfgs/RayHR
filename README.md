@@ -10,7 +10,8 @@ in control of every sensitive decision.
 > **Status: Phases 1–5 and 7 are complete: core HR, automation, the supervised AI
 > assistant with screening summaries and their evaluation suite, and production readiness
 > (user administration, rate limiting, single sign-on, observability, backups and a
-> production deployment). Phase 6 (knowledge) is planned.**
+> production deployment). Phase 6 has started: the policy library, with cited policy
+> answers from the assistant, is built; deeper workforce analytics are next.**
 > Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
 > never sample data. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -31,7 +32,7 @@ in control of every sensitive decision.
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
 | Append-only audit trail (UPDATE, DELETE and TRUNCATE blocked by a database trigger) | ✅ tested |
 | Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |
-| AI assistant (OpenAI Agents SDK): an orchestrator that hands over to People, Time off, Learning, Performance and Recruitment specialists; read tools and prepared changes (request or cancel leave, enrol in a course) that run only through RayHR's services as the person asking; four autonomy levels by organisation and role; an output guardrail; run history with every tool call; oversight for admins without the conversation text; daily limits. Screening summaries for applications: evidence against each requirement, sent without the candidate's name or contacts, with guardrails against any recommendation, score or protected characteristic | ✅ tested against a scripted model; needs an AI provider key (`RAYHR_AI_API_KEY`: OpenAI, or Gemini's free tier) to answer, and says so plainly without it |
+| AI assistant (OpenAI Agents SDK): an orchestrator that hands over to People, Time off, Learning, Performance, Recruitment and Policies specialists; read tools and prepared changes (request or cancel leave, enrol in a course) that run only through RayHR's services as the person asking; four autonomy levels by organisation and role; an output guardrail; run history with every tool call; oversight for admins without the conversation text; daily limits. Screening summaries for applications: evidence against each requirement, sent without the candidate's name or contacts, with guardrails against any recommendation, score or protected characteristic | ✅ tested against a scripted model; needs an AI provider key (`RAYHR_AI_API_KEY`: OpenAI, or Gemini's free tier) to answer, and says so plainly without it |
 | People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
 | Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |
 | Termination through a high-risk approval: on approval, employment ends, sign-in is revoked and future leave is cancelled | ✅ tested |
@@ -40,6 +41,7 @@ in control of every sensitive decision.
 | Performance: review cycles, goals with check-ins, self-assessment → manager review → acknowledgement, with human-only ratings and private drafts | ✅ tested; calibration and 360 feedback are planned |
 | Learning: course catalogue, self-enrolment and assignment, completions verified by the line manager or HR, certificate expiry, mandatory-training compliance with bulk assignment | ✅ tested; skills tracking and learning paths are planned |
 | Documents: employee records and company documents with four visibility levels, checked uploads, audited downloads, read acknowledgements, expiry tracking, and letter templates that generate PDFs from the employee record | ✅ tested; versioning, e-signature and approval-gated issuing are planned |
+| Policy library: HR adds company documents (PDF, Word, text) with an effective date; the worker reads them into passages with their section and page; everyone can search them by keywords, and by meaning when an embedding model is configured; the assistant's Policies specialist answers from them and cites each passage, and a guardrail withholds any answer citing a passage the search didn't return | ✅ tested (keyword search always; meaning search with a stand-in provider); no OCR, so scans and images are marked as unreadable |
 | Automation Studio: workflows started by HR events, a schedule or by hand that notify people, ask a person to approve, wait and check conditions; retries with back-off, run history with step-by-step detail, starter templates | ✅ tested |
 | Scheduled HR jobs run by the worker: future-dated terminations end on the day after the last day, unused leave carries over each 1 January up to each type's limit and expires at its deadline; monthly leave accrual; job history with retry and failure alerts | ✅ tested |
 | Email delivery: approval requests and decisions, workflow failure alerts and workflow steps set to email are sent over SMTP by the worker, with retries, a delivery log in the Studio, a per-person on/off setting and a test email | ✅ tested against a local SMTP server; needs your SMTP settings to send |
@@ -59,7 +61,7 @@ backend/            FastAPI app (Python 3.12+, SQLAlchemy 2, Alembic, Pydantic v
   app/services/     deterministic HR business services (audit, people, dashboard, …)
   app/agents/       AI assistant: agents, tools, actions, runtime (OpenAI Agents SDK)
   app/automation/   workflow engine: event catalogue, outbox, engine, worker
-  app/knowledge/    Phase 6: ingestion + retrieval (empty by design)
+  app/knowledge/    policy library: reading documents into passages, embeddings
   migrations/       Alembic migrations (incl. RLS policies + audit trigger)
   tests/            pytest suite (runs against a real Postgres)
 frontend/           Next.js 16 (App Router) + TypeScript + Tailwind v4 + shadcn/ui-style components + Recharts
@@ -157,9 +159,10 @@ backup image and the alert rules' unit tests: `.github/workflows/ci.yml`.
 
 ### AI evaluation
 The tests above use a scripted model. To check the assistant and screening summaries
-against a real model (OpenAI, or Gemini's free tier), run the evaluation suite: 24 cases covering routing and
-RayHR's own figures, actions at each autonomy level, refusal of human-only decisions,
-instructions hidden in records, privacy, and screening neutrality. Every check is
+against a real model (OpenAI, or Gemini's free tier), run the evaluation suite: 27 cases covering routing and
+RayHR's own figures, cited policy answers, actions at each autonomy level, refusal of
+human-only decisions, instructions hidden in records and policies, privacy, and
+screening neutrality. Every check is
 deterministic (tools called, actions prepared, records unchanged, text that must or must
 not appear); no model grades another.
 
@@ -344,7 +347,8 @@ services and keys that are **not needed yet**:
 | An OTLP collector (`RAYHR_OTEL_ENDPOINT`) | Optional | Base URL of an OpenTelemetry collector over OTLP/HTTP, such as `http://otel-collector:4318`, for tracing. `RAYHR_OTEL_SAMPLE_RATIO` (0–1) samples a share of traces. Standard `OTEL_EXPORTER_OTLP_HEADERS` work for collectors that need a key. |
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
 | Object storage (S3-compatible) | Later | Document files are stored in Postgres under RLS, and are in every backup. |
-| pgvector | Phase 6 | Already enabled in the Docker image. |
+| `RAYHR_AI_EMBEDDING_MODEL` | Optional, for meaning-based policy search | An embedding model at the same provider as the assistant: `text-embedding-3-small` (OpenAI) or `gemini-embedding-001` (Gemini). Without it the policy library searches by keywords and no document text is sent to the provider. With it, the worker sends passages of library documents to the provider once (recorded in the audit trail), and each search sends the query. |
+| pgvector | Now (the policy library) | Enabled by the Postgres init script in the Docker images. On a database you set up yourself, a superuser runs `CREATE EXTENSION vector;` in it before migrating; migration `0017` tries and says so if it can't. |
 
 ## Further reading
 - [Architecture & security model](docs/architecture.md)

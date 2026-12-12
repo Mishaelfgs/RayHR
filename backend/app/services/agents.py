@@ -207,16 +207,22 @@ def ask(db: Session, user: User, actor: Actor, permissions: frozenset[str],
 
     ctx = AgentContext(db=db, user=user, actor=actor, permissions=permissions, level=level,
                        run_id=run.id, today=org_today(db, actor.organisation_id))
+    # Passages found earlier in the conversation keep their refs, so the history stays
+    # consistent and a new search never reuses a ref.
+    for earlier in db.scalars(select(AgentRun.citations).where(
+            AgentRun.conversation_id == conv.id, AgentRun.id != run.id)):
+        for c in earlier or []:
+            ctx.citations.setdefault(c["ref"], {k: v for k, v in c.items()
+                                                if k not in ("ref", "cited")})
     items = list(conv.items or []) + [{"role": "user", "content": instruction}]
     try:
         result = runtime.run(ctx, conv.last_agent or registry.ASSISTANT, items)
-    except OutputGuardrailTripwireTriggered:
+    except OutputGuardrailTripwireTriggered as exc:
         db.rollback()
-        ctx.record(AgentStepKind.GUARDRAIL, "no_secrets", AgentStepStatus.DENIED,
-                   summary="The answer looked like it contained a credential and was withheld")
-        return _finish(db, run, ctx, AgentRunStatus.BLOCKED,
-                       answer="I can't show that answer: it looked like it contained a "
-                              "password or key. Please ask in a different way.")
+        name = exc.guardrail_result.guardrail.get_name()
+        summary, answer = BLOCKED.get(name, BLOCKED["no_secrets"])
+        ctx.record(AgentStepKind.GUARDRAIL, name, AgentStepStatus.DENIED, summary=summary)
+        return _finish(db, run, ctx, AgentRunStatus.BLOCKED, answer=answer)
     except Exception as exc:
         db.rollback()
         return _finish(db, run, ctx, AgentRunStatus.FAILED, error=failure_message(exc, run.id))
@@ -229,12 +235,33 @@ def ask(db: Session, user: User, actor: Actor, permissions: frozenset[str],
                    input_tokens=usage.input_tokens, output_tokens=usage.output_tokens)
 
 
+BLOCKED = {  # output guardrail name -> (step summary, what the person is told)
+    "no_secrets": ("The answer looked like it contained a credential and was withheld",
+                   "I can't show that answer: it looked like it contained a password or key. "
+                   "Please ask in a different way."),
+    "cited_sources": ("The answer cited policy passages the search didn't return and was "
+                      "withheld",
+                      "I can't show that answer: it cited policy text I couldn't check. "
+                      "Please ask again."),
+}
+
+
+def _citations(ctx: AgentContext, answer: str | None) -> list[dict]:
+    """The passages this run retrieved, and any earlier ones its answer cites, marked
+    with whether the answer cites them (cited first, in order of use)."""
+    cited = registry.cited_refs(answer or "") if answer else []
+    refs = [r for r in cited if r in ctx.citations]
+    refs += [r for r in ctx.retrieved if r not in refs]
+    return [{"ref": r, "cited": r in cited, **ctx.citations[r]} for r in refs]
+
+
 def _finish(db: Session, run: AgentRun, ctx: AgentContext, status: AgentRunStatus, *,
             answer: str | None = None, error: str | None = None, input_tokens: int = 0,
             output_tokens: int = 0) -> AgentRun:
     run = db.get(AgentRun, run.id)
     run.status = status
     run.answer = answer
+    run.citations = _citations(ctx, answer if status == AgentRunStatus.COMPLETED else None)
     run.error = error
     run.agents = list(dict.fromkeys(ctx.agents_used))
     run.input_tokens = input_tokens

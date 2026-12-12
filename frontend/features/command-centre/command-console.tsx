@@ -51,7 +51,7 @@ export function CommandConsole({ canUse }: { canUse: boolean }) {
         </span>
         <div className="mr-auto">
           <h2 className="text-sm font-semibold">RayHR Assistant</h2>
-          <p className="text-muted-foreground text-xs">Ask about leave, your team, courses or approvals.</p>
+          <p className="text-muted-foreground text-xs">Ask about leave, policies, your team, courses or approvals.</p>
         </div>
         {badge && (
           <Tooltip>

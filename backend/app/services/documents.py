@@ -40,7 +40,7 @@ from app.models.enums import (
 )
 from app.schemas.documents import AckRow, AckStatus, DocumentsSummary, TemplateInput
 from app.schemas.people import EmployeeRef
-from app.services import audit, notifications
+from app.services import audit, knowledge, notifications
 from app.services.attendance import local_date, org_tz
 from app.services.audit import Actor
 from app.services.files import validate_upload
@@ -161,6 +161,8 @@ def document_extras(db: Session, actor: Actor, permissions: frozenset[str],
     tids = {d.template_id for d in docs if d.template_id}
     tnames = dict(db.execute(select(DocumentTemplate.id, DocumentTemplate.name)
                              .where(DocumentTemplate.id.in_(tids))).all()) if tids else {}
+    library = knowledge.in_library(db, actor.organisation_id,
+                                   [d.id for d in docs if d.visibility == V.COMPANY])
     return {d.id: {
         "uploaded_by": names.get(d.uploaded_by_user_id),
         "template_name": tnames.get(d.template_id),
@@ -168,6 +170,7 @@ def document_extras(db: Session, actor: Actor, permissions: frozenset[str],
         "can_acknowledge": _can_ack(d, me) and d.id not in acks,
         "can_delete": _can_delete(actor, d, permissions, me),
         "expired": bool(d.expires_on and d.expires_on < now),
+        "in_library": d.id in library,
     } for d in docs}
 
 
@@ -311,6 +314,7 @@ def delete(db: Session, actor: Actor, permissions: frozenset[str], document_id: 
                  summary=f"Deleted {doc.title!r}", entity_type="document", entity_id=doc.id,
                  details={"reason": doc.delete_reason, "filename": doc.filename,
                           "sha256": doc.sha256})
+    knowledge.document_deleted(db, actor, doc.id)
     db.commit()
 
 

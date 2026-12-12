@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Bot, CircleAlert, Loader2, ShieldAlert, User } from "lucide-react";
+import { ArrowUp, BookOpen, Bot, CircleAlert, Download, Loader2, ShieldAlert, User } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import type { AgentRun } from "@/types/api";
+import { downloadUrl } from "@/lib/api";
+import { cn, formatDate } from "@/lib/utils";
+import { passagePlace } from "@/features/documents/library";
+import type { AgentCitation, AgentRun } from "@/types/api";
 import { AGENT_LABEL, ActionCard, AnswerText, StepTrail } from "./parts";
 
 export const EXAMPLES = [
@@ -15,6 +17,7 @@ export const EXAMPLES = [
   "Book me annual leave next Friday",
   "Which courses can I enrol in?",
   "What approvals are waiting for me?",
+  "What does our policy say about carrying over leave?",
 ];
 
 function Bubble({ who, children }: { who: "you" | "assistant"; children: React.ReactNode }) {
@@ -47,6 +50,7 @@ export function RunView({ run }: { run: AgentRun }) {
           {specialists.map((a) => <Badge key={a} variant="muted" className="text-[10px]">{AGENT_LABEL[a] ?? a}</Badge>)}
         </div>
         {run.status === "completed" && run.answer && <AnswerText text={run.answer} />}
+        {run.status === "completed" && <Sources citations={run.citations?.filter((c) => c.cited) ?? []} />}
         {run.status === "blocked" && (
           <p className="flex items-start gap-1.5 text-sm">
             <ShieldAlert className="text-warning mt-0.5 size-4 shrink-0" />{run.answer}
@@ -59,6 +63,36 @@ export function RunView({ run }: { run: AgentRun }) {
         <StepTrail steps={run.steps} />
       </Bubble>
     </>
+  );
+}
+
+/** The policy passages an answer cites, so the person can check them. */
+function Sources({ citations }: { citations: AgentCitation[] }) {
+  if (!citations.length) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-muted-foreground flex items-center gap-1.5 text-[11px] font-medium"><BookOpen className="size-3.5" /> Sources</p>
+      <ol className="space-y-1.5">
+        {citations.map((c) => (
+          <li key={c.ref}>
+            <details className="bg-muted/40 group rounded-md border px-3 py-2 text-xs">
+              <summary className="flex cursor-pointer list-none items-center gap-2">
+                <Badge variant="outline" className="font-mono text-[10px]">{c.ref}</Badge>
+                <span className="min-w-0 flex-1 truncate">{passagePlace(c)}</span>
+              </summary>
+              <p className="mt-2 leading-relaxed whitespace-pre-line">{c.text}</p>
+              <div className="text-muted-foreground mt-2 flex flex-wrap items-center justify-between gap-2">
+                <span>{c.effective_from ? `In effect from ${formatDate(c.effective_from)}` : "From the policy library"}</span>
+                <a className="hover:text-foreground inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                   href={downloadUrl(`/documents/${c.document_id}/download`)} download>
+                  <Download className="size-3" /> Document
+                </a>
+              </div>
+            </details>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -129,7 +163,7 @@ export function Composer({
           rows={2}
           maxLength={4000}
           disabled={disabled}
-          placeholder={placeholder ?? "Ask about leave, your team, courses or approvals…"}
+          placeholder={placeholder ?? "Ask about leave, policies, your team, courses or approvals…"}
           aria-label="Message for the RayHR Assistant"
           className="placeholder:text-muted-foreground max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2 py-1.5 text-[15px] outline-none disabled:cursor-not-allowed"
         />

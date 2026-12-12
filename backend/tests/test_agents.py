@@ -6,7 +6,7 @@ code.
 """
 
 import itertools
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import openai
@@ -28,6 +28,7 @@ from app.models import (
 )
 from app.models.enums import LeaveRequestStatus
 from app.services import agents as agent_svc
+from app.services import knowledge
 
 API = "/api/v1/agents"
 _ids = itertools.count()
@@ -312,6 +313,70 @@ def test_output_guardrail_and_failures(login, org, model):
     run = ask(c, "Loop")
     assert run["status"] == "failed" and "too many steps" in run["error"]
     assert len(run["steps"]) > 3  # the trail up to the failure is kept
+
+
+# --- Policy questions --------------------------------------------------------------------
+
+HANDBOOK = b"""# Annual leave
+
+Up to five unused days of annual leave can be carried over to the next year.
+
+# Sick leave
+
+A fit note is needed after seven calendar days of sickness.
+"""
+
+
+def test_policy_answers_cite_the_library(login, org, model):
+    hr = login(org.users["hr_manager"])
+    r = hr.post("/api/v1/documents", data={"title": "Staff handbook", "category": "policy",
+                                           "visibility": "company"},
+                files={"file": ("handbook.txt", HANDBOOK, "text/plain")})
+    assert r.status_code == 201, r.text
+    assert hr.post("/api/v1/knowledge/sources",
+                   json={"document_id": r.json()["id"]}).status_code == 201
+    knowledge.index_due(datetime.now(UTC) + timedelta(minutes=1), limit=50)
+
+    model.extend([
+        call("transfer_to_policies"),
+        call("search_policies", query="carry over annual leave"),
+        say("You can carry over up to five days [P1]."),
+    ])
+    c = login(org.users["employee"])
+    run = ask(c, "Can I carry over leave?")
+    assert run["status"] == "completed" and run["agents"] == ["assistant", "policies"]
+    assert run["steps"][1]["name"] == "search_policies" and run["steps"][1]["status"] == "ok"
+    cited = [x for x in run["citations"] if x["cited"]]
+    assert [(x["ref"], x["title"], x["heading"]) for x in cited] == [
+        ("P1", "Staff handbook", "Annual leave")]
+    assert "five unused days" in cited[0]["text"] and "chunk_id" not in cited[0]
+
+    # A follow-up: earlier refs keep their meaning and new passages get new refs.
+    model.extend([
+        call("search_policies", query="fit note sickness"),
+        say("A fit note is needed after seven days [P2]; carry-over is five days [P1]."),
+    ])
+    follow = ask(c, "And when do I need a fit note?", run["conversation_id"])
+    assert follow["status"] == "completed"
+    refs = {x["ref"]: x for x in follow["citations"]}
+    assert refs["P2"]["heading"] == "Sick leave" and refs["P2"]["cited"]
+    assert refs["P1"]["heading"] == "Annual leave" and refs["P1"]["cited"]
+
+    # A citation the search never returned is withheld.
+    model.extend([say("You get 40 days of leave [P7].")])
+    blocked = ask(c, "How much leave?", run["conversation_id"])
+    assert blocked["status"] == "blocked" and "40 days" not in blocked["answer"]
+    assert blocked["steps"][-1]["name"] == "cited_sources"
+    assert blocked["citations"] == []
+
+
+def test_policy_search_without_matches(login, org, model):
+    model.extend([call("transfer_to_policies"),
+                  call("search_policies", query="company car allowance"),
+                  say("The policies I can search don't cover a car allowance. Please ask HR.")])
+    run = ask(login(org.users["employee"]), "Do I get a company car?")
+    assert run["status"] == "completed" and run["citations"] == []
+    assert run["steps"][-1]["summary"].startswith("No policy passages")
 
 
 # --- Policy, limits, privacy ------------------------------------------------------------

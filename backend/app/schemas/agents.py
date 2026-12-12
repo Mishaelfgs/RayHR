@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -56,6 +56,17 @@ class StepRead(ORMModel):
     duration_ms: int
 
 
+class Citation(BaseModel):
+    ref: str
+    cited: bool
+    document_id: uuid.UUID
+    title: str
+    heading: str | None = None
+    page: int | None = None
+    text: str
+    effective_from: date | None = None
+
+
 class RunRead(ORMModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
@@ -72,6 +83,7 @@ class RunRead(ORMModel):
     finished_at: datetime | None
     steps: list[StepRead]
     actions: list[ActionRead]
+    citations: list[Citation] = []
 
 
 class ConversationRead(ORMModel):

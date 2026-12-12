@@ -39,6 +39,21 @@ class AgentContext:
     agent: str = "assistant"  # the agent currently answering, kept up to date by hooks
     seq: int = 0
     agents_used: list[str] = field(default_factory=lambda: ["assistant"])
+    # Policy passages retrieved in this conversation, by ref ("P1"). Refs are never reused
+    # within a conversation, so a ref in an answer always means one passage.
+    citations: dict[str, dict] = field(default_factory=dict)
+    retrieved: list[str] = field(default_factory=list)  # refs retrieved in this run
+
+    def cite(self, passage: dict) -> str:
+        """The ref for a passage (the same one if it was already retrieved)."""
+        ref = next((r for r, known in self.citations.items()
+                    if known["chunk_id"] == passage["chunk_id"]), None)
+        if ref is None:
+            ref = f"P{max((int(r[1:]) for r in self.citations), default=0) + 1}"
+            self.citations[ref] = passage
+        if ref not in self.retrieved:
+            self.retrieved.append(ref)
+        return ref
 
     @property
     def org_id(self) -> uuid.UUID:

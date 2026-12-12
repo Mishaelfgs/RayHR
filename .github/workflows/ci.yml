@@ -29,12 +29,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Create non-superuser test role
+      - name: Create non-superuser test role and databases
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE ROLE rayhr LOGIN PASSWORD 'rayhr' NOSUPERUSER NOBYPASSRLS;"
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_test OWNER rayhr;"
           # Scratch database the backup tests restore into.
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_restore_test OWNER rayhr;"
+          # pgvector (the policy library). Only a superuser can add it, as in production.
+          for db in rayhr_test rayhr_restore_test; do
+            PGPASSWORD=postgres psql -h localhost -U postgres -d "$db" -c "CREATE EXTENSION vector;"
+          done
       - name: Install backup tools
         run: |
           # The client tools must match the server (PostgreSQL 16): the runner's newer
@@ -89,11 +93,11 @@ jobs:
         run: |
           promtool() {
             docker run --rm -v "$PWD/infrastructure/observability:/etc/prometheus:ro" \
-              -v "$PWD/infrastructure/deployment/prometheus.yml:/etc/prometheus/production.yml:ro" \
+              -v "$PWD/infrastructure/deployment:/etc/prometheus-production:ro" \
               --entrypoint promtool prom/prometheus:v3.5.0 "$@"
           }
           promtool check config /etc/prometheus/prometheus.yml
-          promtool check config --syntax-only /etc/prometheus/production.yml
+          promtool check config --syntax-only /etc/prometheus-production/prometheus.yml
           promtool test rules /etc/prometheus/alerts.test.yml
       - name: Check the Caddyfile
         run: |

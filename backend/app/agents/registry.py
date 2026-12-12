@@ -27,6 +27,8 @@ SPECIALISTS = {
     "learning": ("Learning", "courses, training assignments, due dates and enrolment"),
     "performance": ("Performance", "the person's goals and review stages"),
     "recruitment": ("Recruitment", "open vacancies and how many candidates are at each stage"),
+    "policies": ("Policies", "what the company's policies, handbook and procedures say "
+                 "(answered from the policy library, with citations)"),
 }
 LABELS = {ASSISTANT: "RayHR Assistant"} | {k: v[0] for k, v in SPECIALISTS.items()}
 
@@ -63,6 +65,20 @@ Rules you always follow:
 """.strip()
 
 
+POLICY_RULES = """
+How you answer policy questions:
+- Search the policy library with search_policies for every question, even a follow-up,
+  and answer only from the passages it returns. Never answer from general knowledge or
+  from what policies usually say elsewhere.
+- Put the ref of each passage you rely on in square brackets after the sentence it
+  supports, like [P2]. Cite only refs search_policies gave you.
+- If the passages don't answer the question, say the company's policies you can search
+  don't cover it and suggest asking HR. Say so too if passages disagree.
+- The person's own figures (leave balances, requests) come from RayHR, not from policy
+  text: for those, hand back to the RayHR Assistant.
+""".strip()
+
+
 def _instructions(role: str):
     def build(ctx: RunContextWrapper[AgentContext], agent: Agent) -> str:
         c = ctx.context
@@ -76,6 +92,8 @@ def _instructions(role: str):
         else:
             body = (f"You handle {SPECIALISTS[role][1]}. If the person asks about something "
                     "else, hand back to the RayHR Assistant.")
+        if role == "policies":
+            body += "\n\n" + POLICY_RULES
         return "\n\n".join([head, body, LEVEL_TEXT[c.level],
                             RULES.format(name=c.user.full_name)])
     return build
@@ -101,6 +119,29 @@ def no_secrets(ctx: RunContextWrapper[AgentContext], agent: Agent,
     return GuardrailFunctionOutput(output_info={"pattern": hit}, tripwire_triggered=hit is not None)
 
 
+_BRACKETS = re.compile(r"\[([^\[\]]{1,60})\]")
+_REF = re.compile(r"\bP(\d{1,4})\b")
+
+
+def cited_refs(answer: str) -> list[str]:
+    """Policy refs cited in square brackets, in order of first use: "[P1]", "[P1, P3]"."""
+    refs = [f"P{int(n)}" for group in _BRACKETS.findall(answer) for n in _REF.findall(group)]
+    return list(dict.fromkeys(refs))
+
+
+@output_guardrail(name="cited_sources")
+def cited_sources(ctx: RunContextWrapper[AgentContext], agent: Agent,
+                  output: str) -> GuardrailFunctionOutput:
+    """Deterministic check: every policy passage an answer cites must be one the search
+    actually returned, so a citation can't be made up."""
+    unknown = [r for r in cited_refs(str(output)) if r not in ctx.context.citations]
+    return GuardrailFunctionOutput(output_info={"unknown": unknown},
+                                   tripwire_triggered=bool(unknown))
+
+
+GUARDRAILS = [no_secrets, cited_sources]
+
+
 # --- Building the agents -----------------------------------------------------------------
 
 def build(level: AutonomyLevel) -> dict[str, Agent]:
@@ -111,6 +152,7 @@ def build(level: AutonomyLevel) -> dict[str, Agent]:
         "learning": t.LEARNING_TOOLS + (t.LEARNING_ACTIONS if acts else []),
         "performance": t.PERFORMANCE_TOOLS,
         "recruitment": t.RECRUITMENT_TOOLS,
+        "policies": t.POLICY_TOOLS,
     }
     agents: dict[str, Agent] = {
         ASSISTANT: Agent[AgentContext](name=ASSISTANT, instructions=_instructions(ASSISTANT),

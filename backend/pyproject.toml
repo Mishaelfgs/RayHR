@@ -1,6 +1,6 @@
 [project]
 name = "rayhr-backend"
-version = "0.20.0"
+version = "0.21.0"
 description = "RayHR backend API: HR services, automation and agent orchestration foundations"
 requires-python = ">=3.12"
 dependencies = [
@@ -27,6 +27,8 @@ dependencies = [
     "opentelemetry-instrumentation-sqlalchemy>=0.48b0",
     "opentelemetry-instrumentation-httpx>=0.48b0",
     "greenlet>=3.0",
+    "pypdf>=7.3.1",
+    "pgvector>=0.5.1",
 ]
 
 [dependency-groups]

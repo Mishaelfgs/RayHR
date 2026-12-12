@@ -54,15 +54,19 @@ _MODULES = [
     ("documents", "Documents", "live", 3,
      "Employee and company documents with visibility levels, acknowledgements, audited "
      "downloads, and letter templates generated as PDF. E-signature is planned."),
+    ("knowledge", "Knowledge & Policies", "live", 6,
+     "A policy library HR builds from company documents: searchable by everyone, by "
+     "keywords and (with an embedding model) by meaning, and the assistant's source for "
+     "policy answers, each citing the passages it used."),
     ("automation", "Automation Studio", "live", 4,
      "Workflows started by HR events, schedules or by hand that notify people, ask for "
      "approval, wait and check conditions, with retries and run monitoring. Approval and "
      "workflow notifications can be emailed once SMTP is configured."),
     ("agents", "AI Agents", "live", 5,
-     "An HR assistant with specialists for people, time off, learning, performance and "
-     "recruitment. It uses RayHR's own permission-checked tools and prepares changes that "
-     "people confirm, within the organisation's autonomy setting."),
-    ("knowledge", "Knowledge & Policies", "planned", 6, "Policy ingestion and grounded retrieval."),
+     "An HR assistant with specialists for people, time off, learning, performance, "
+     "recruitment and company policies. It uses RayHR's own permission-checked tools "
+     "and prepares changes that people confirm, within the organisation's autonomy "
+     "setting."),
     ("intelligence", "Workforce Intelligence", "live", 6,
      "Headcount and department analytics are live; deeper analytics arrive in Phase 6."),
     ("reports", "Reports", "planned", 6, "Scheduled and exportable reports."),

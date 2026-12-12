@@ -2,6 +2,54 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.21.0] - 2026-12-12 - Phase 6 (part 1): policy library
+
+### Added
+- **Policy library** (Documents › Policy library).
+  - HR adds company documents to it, each with an optional date it takes effect.
+    Employee records and HR-only files can't be added.
+  - The worker reads PDF, Word and text files into passages that keep their section
+    heading and page. Scanned PDFs, images, spreadsheets and password-protected files
+    are marked as unreadable, with the reason; there is no OCR.
+  - Everyone with access to documents can search it. Results show each passage with
+    its document, section and page, and a link to the document. Only policies in effect
+    today are searched.
+  - Search is by keywords, and also by meaning when `RAYHR_AI_EMBEDDING_MODEL` names an
+    embedding model at the AI provider (for example `text-embedding-3-small` or
+    `gemini-embedding-001`). The two rankings are combined. Without it, or if the
+    provider fails, search uses keywords and says so.
+  - HR sees each document's state (reading, searchable, unreadable, failed), can read
+    it again, change its effective date or remove it. Deleting a document removes it
+    from the library. Every change is in the audit trail, including each time document
+    text is sent to the provider for embedding.
+- **Policies specialist** for the AI assistant. It answers policy questions only from
+  the library and cites the passages it used, like [P1]. The cited passages are shown
+  under the answer and can be opened to check them. It says when the policies don't
+  cover a question instead of answering from general knowledge.
+- **`cited_sources` guardrail:** an answer that cites a passage the search didn't return
+  is withheld.
+- **Evaluation cases:** a cited policy answer, a question the policies don't cover, and
+  an instruction planted in the handbook (27 cases in all).
+- `GET/POST /api/v1/knowledge/sources`, `PUT /knowledge/sources/{id}`,
+  `POST /knowledge/sources/{id}/reindex`, `DELETE /knowledge/sources/{id}`,
+  `GET /knowledge/summary` (`documents.manage`) and `GET /knowledge/search`
+  (`documents.access`).
+
+### Changed
+- Assistant runs record the policy passages they retrieved (`citations` on runs).
+- Company documents show whether they're in the policy library.
+- The output-guardrail handling names whichever guardrail withheld an answer.
+- The capabilities endpoint lists Knowledge & Policies as live.
+- Tests empty their databases without dropping extensions, and CI creates pgvector in
+  the test databases as a superuser would in production.
+
+### Upgrading
+- Migration `0017` needs the pgvector extension. The Postgres init script in the Docker
+  images has created it since Phase 1. On a database you set up yourself, a superuser
+  runs `CREATE EXTENSION vector;` in it first; the migration tries and explains if it
+  can't.
+- Version 0.21.0.
+
 ## [0.20.0] - 2026-12-12 - Phase 7 (part 6): deployment
 
 Phase 7 (production readiness) is complete.

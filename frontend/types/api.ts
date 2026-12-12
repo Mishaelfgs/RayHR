@@ -762,6 +762,61 @@ export interface HRDocument {
   can_acknowledge: boolean;
   can_delete: boolean;
   expired: boolean;
+  in_library: boolean;
+}
+
+// ---- Policy library ---------------------------------------------------------------------
+
+export type KnowledgeStatus = "queued" | "ready" | "unsupported" | "failed";
+
+export interface KnowledgeSource {
+  id: string;
+  document_id: string;
+  title: string;
+  filename: string;
+  content_type: string;
+  effective_from: string | null;
+  in_effect: boolean;
+  status: KnowledgeStatus;
+  detail: string | null;
+  chunk_count: number;
+  page_count: number | null;
+  embedding_model: string | null;
+  embedding_error: string | null;
+  indexed_at: string | null;
+  created_at: string;
+}
+
+export interface LibrarySummary {
+  sources: number;
+  queued: number;
+  ready: number;
+  unsupported: number;
+  failed: number;
+  search_mode: "hybrid" | "keyword";
+  embedding_model: string | null;
+  ai_allowed: boolean;
+}
+
+export interface PolicyPassage {
+  document_id: string;
+  title: string;
+  heading: string | null;
+  page: number | null;
+  text: string;
+  effective_from: string | null;
+}
+
+export interface PolicySearchResults {
+  query: string;
+  mode: "hybrid" | "keyword";
+  note: string | null;
+  hits: (PolicyPassage & { score: number })[];
+}
+
+export interface AgentCitation extends PolicyPassage {
+  ref: string;
+  cited: boolean;
 }
 
 export interface AckStatus {
@@ -1034,6 +1089,7 @@ export interface AgentRun {
   finished_at: string | null;
   steps: AgentStep[];
   actions: AgentAction[];
+  citations: AgentCitation[];
 }
 
 export interface AgentConversation {
