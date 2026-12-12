@@ -271,6 +271,7 @@ class BriefingRead(BaseModel):
     id: uuid.UUID
     status: str
     months: int
+    department_id: uuid.UUID | None
     department: str | None
     sections: list[Section]
     content: BriefingContent | None

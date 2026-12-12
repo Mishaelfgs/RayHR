@@ -59,6 +59,7 @@ PERIODS = (3, 6, 12, 24)
 STALE_VACANCY_DAYS = 60
 UPCOMING_DAYS = 30
 EXPIRY_DAYS = 60
+LEAVE_MIN_DAYS = 20  # leave rules stay quiet below this many days: too little to compare
 FUNNEL = ("applied", "screening", "interview", "offer", "hired")
 TENURE_BANDS = (("Under 1 year", 1), ("1 to 2 years", 2), ("2 to 5 years", 5),
                 ("5 to 10 years", 10), ("10 years or more", None))
@@ -699,7 +700,7 @@ def _recruitment_insights(per: Period, rec: _RecruitmentData) -> list[s.Insight]
 def _leave_insights(per: Period, lv: s.Leave, dept: uuid.UUID | None) -> list[s.Insight]:
     out: list[s.Insight] = []
     cur, prev = lv.days_per_employee, lv.previous_days_per_employee
-    if cur is not None and prev and cur >= 1.25 * prev:
+    if cur is not None and prev and lv.days >= LEAVE_MIN_DAYS and cur >= 1.25 * prev:
         out.append(_insight(
             "leave", "info", "More leave taken than the previous period",
             f"Approved leave starting in the last {per.months} months came to {_num(cur)} days "
@@ -707,10 +708,12 @@ def _leave_insights(per: Period, lv: s.Leave, dept: uuid.UUID | None) -> list[s.
             [_ev("Days per employee", cur, "days"), _ev("Leave days", lv.days, "days"),
              _ev("Previous days per employee", prev, "days")],
             "Approved leave days, counted in the month the leave starts, divided by average "
-            "month-end headcount. Shown when up by 25% or more."))
-    if dept is None and cur:
+            f"month-end headcount. Shown when up by 25% or more, with at least {LEAVE_MIN_DAYS} "
+            "days taken."))
+    if dept is None and cur and lv.days >= LEAVE_MIN_DAYS:
         high = sorted((d for d in lv.departments
                        if d.department_id and d.days_per_employee is not None
+                       and (d.days or 0) >= LEAVE_MIN_DAYS / 2
                        and d.days_per_employee >= 1.5 * cur),
                       key=lambda d: -(d.days_per_employee or 0))[:2]
         for d in high:
@@ -723,7 +726,8 @@ def _leave_insights(per: Period, lv: s.Leave, dept: uuid.UUID | None) -> list[s.
                  _ev("Organisation days per employee", cur, "days")],
                 "Approved leave days divided by average month-end headcount, by current "
                 f"department. Shown at 1.5 times the organisation's rate or more, for "
-                f"departments of {MIN_GROUP} or more."))
+                f"departments of {MIN_GROUP} or more people with {LEAVE_MIN_DAYS // 2} or more "
+                "days taken."))
     return out
 
 

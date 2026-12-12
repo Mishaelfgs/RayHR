@@ -68,7 +68,8 @@ _MODULES = [
      "and prepares changes that people confirm, within the organisation's autonomy "
      "setting."),
     ("intelligence", "Workforce Intelligence", "live", 6,
-     "Headcount and department analytics are live; deeper analytics arrive in Phase 6."),
+     "Workforce, recruitment, leave, performance and learning analytics with rule-based "
+     "insights and optional cited AI briefings."),
     ("reports", "Reports", "planned", 6, "Scheduled and exportable reports."),
 ]
 

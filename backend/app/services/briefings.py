@@ -157,7 +157,8 @@ def read(row: AnalyticsBriefing, current_digest: str | None = None) -> s.Briefin
                                 title=i["title"], detail=i["detail"])
                for i in (row.facts or {}).get("items", [])]
     return s.BriefingRead(
-        id=row.id, status=row.status.value, months=row.months, department=row.department_name,
+        id=row.id, status=row.status.value, months=row.months, department_id=row.department_id,
+        department=row.department_name,
         sections=row.sections or [], content=row.content, sources=sources, error=row.error,
         model=row.model, requested_by=row.requested_by.full_name if row.requested_by else None,
         created_at=row.created_at, finished_at=row.finished_at,

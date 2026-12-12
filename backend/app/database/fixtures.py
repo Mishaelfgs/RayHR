@@ -19,11 +19,13 @@ from sqlalchemy import select
 
 from app.approvals.service import create_approval, decide
 from app.core.config import get_settings
+from app.core.permissions import ROLE_TEMPLATES
 from app.core.security import hash_password
 from app.database.session import system_session
 from app.models import (
     Department,
     Employee,
+    LeaveRequest,
     LeaveType,
     Organisation,
     Position,
@@ -300,6 +302,59 @@ def seed_people_and_leave(db, org: Organisation) -> bool:
     book(emp_user, al, monday + timedelta(weeks=2), monday + timedelta(weeks=2, days=2),
          "Short break")
     return True
+
+
+HISTORY_REASON = "Past leave (development fixture)"
+
+
+def seed_leave_history(db, org: Organisation) -> bool:
+    """Phase 6 fixtures: a year of past leave for the people analytics. HR records each
+    request for the employee and the HR manager approves it, through the same services
+    as the app, so balances, approvals and the audit trail stay consistent. Idempotent:
+    skipped once any request carries HISTORY_REASON. Needs the HR accounts (tenant A)."""
+    if db.scalar(select(LeaveRequest.id).where(LeaveRequest.organisation_id == org.id,
+                                               LeaveRequest.reason == HISTORY_REASON).limit(1)):
+        return False
+    users = {u.email.split("@")[0]: u for u in
+             db.scalars(select(User).where(User.organisation_id == org.id))}
+    officer, manager = users.get("hr.officer"), users.get("hr.manager")
+    types = {lt.code: lt for lt in db.scalars(select(LeaveType).where(
+        LeaveType.organisation_id == org.id))}
+    if not (officer and manager and "AL" in types and "SICK" in types):
+        return False
+    rng = random.Random(f"leave-history-{org.slug}")
+    today = date.today()
+    hr = Actor(ActorType.USER, officer.id, officer.full_name, org.id)
+    approver = Actor(ActorType.USER, manager.id, manager.full_name, org.id)
+    hr_perms = frozenset(ROLE_TEMPLATES["hr_officer"]["permissions"])
+    approver_perms = frozenset(ROLE_TEMPLATES["hr_manager"]["permissions"])
+    linked = {u.employee_id for u in users.values()}  # their own leave is left to them
+    people = [e for e in db.scalars(select(Employee).where(Employee.organisation_id == org.id)
+                                    .order_by(Employee.employee_number))
+              if e.employment_status == EmploymentStatus.ACTIVE and e.id not in linked]
+    booked = 0
+    for emp in people:
+        plan = [(types["AL"], rng.randint(1, 5)) for _ in range(rng.randint(1, 3))]
+        if rng.random() < 0.35:
+            plan.append((types["SICK"], rng.randint(1, 2)))
+        for lt, days in plan:
+            start = today - timedelta(days=rng.randint(14, 330))
+            start -= timedelta(days=start.weekday())  # a Monday
+            end = start + timedelta(days=days - 1)
+            if start < emp.hire_date or start.year != end.year:
+                continue
+            try:
+                req = leave.submit_request(db, hr, hr_perms, LeaveRequestCreate(
+                    employee_id=emp.id, leave_type_id=lt.id, start_date=start, end_date=end,
+                    reason=HISTORY_REASON))
+                if req.approval_id:
+                    decide(db, approver, approver_perms, req.approval_id, "approve", None)
+                db.commit()
+                booked += 1
+            except Exception:  # noqa: BLE001 - overlaps or balance rules: skip that one
+                db.rollback()
+    print(f"  {org.name}: {booked} past leave requests for analytics")
+    return booked > 0
 
 
 CANDIDATES = [
@@ -780,6 +835,7 @@ def main() -> None:
             for org in db.scalars(select(Organisation).where(
                     Organisation.slug.in_(["northwind", "contoso"]))).all():
                 added = seed_people_and_leave(db, org) or added
+                added = seed_leave_history(db, org) or added
                 added = seed_recruitment(db, org) or added
                 added = seed_performance(db, org) or added
                 added = seed_attendance(db, org) or added
@@ -807,6 +863,7 @@ def main() -> None:
         for org in db.scalars(select(Organisation).where(
                 Organisation.slug.in_(["northwind", "contoso"]))).all():
             seed_people_and_leave(db, org)
+            seed_leave_history(db, org)
             seed_recruitment(db, org)
             seed_performance(db, org)
             seed_attendance(db, org)

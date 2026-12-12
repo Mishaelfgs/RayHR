@@ -1275,3 +1275,115 @@ export interface SsoConfigInput {
   required: boolean;
   provision_role_id: string | null;
 }
+
+// --- Workforce analytics (Phase 6) ----------------------------------------------------------
+
+export type AnalyticsSection = "workforce" | "recruitment" | "leave" | "performance" | "learning";
+export type InsightSeverity = "info" | "watch" | "concern";
+
+export interface CountSlice { label: string; count: number }
+
+export interface WorkforceAnalytics {
+  summary: {
+    headcount: number; headcount_at_start: number; net_change: number; hires: number; exits: number;
+    first_year_exits: number; average_headcount: number; turnover_rate: number | null;
+    annualised_turnover_rate: number | null; previous_hires: number; previous_exits: number;
+    previous_turnover_rate: number | null;
+  };
+  trend: { month: string; headcount: number; hires: number; exits: number }[];
+  departments: {
+    department_id: string | null; department: string; headcount: number; hires: number; exits: number;
+    average_headcount: number; turnover_rate: number | null; suppressed: boolean;
+  }[];
+  tenure: CountSlice[] | null;
+  employment_types: CountSlice[] | null;
+}
+
+export interface RecruitmentAnalytics {
+  applications: number; hires: number; rejected: number; withdrawn: number; in_progress: number;
+  funnel: { stage: string; reached: number; conversion: number | null }[];
+  sources: { source: string; applications: number; hires: number }[];
+  median_days_to_hire: number | null; hires_timed: number;
+  previous_median_days_to_hire: number | null; previous_hires_timed: number;
+  open_vacancies: number; vacancies_open_over_60_days: number;
+  oldest_vacancies: { id: string; title: string; department: string | null; days_open: number; applications: number }[];
+}
+
+export interface LeaveAnalytics {
+  days: number; requests: number; days_per_employee: number | null; previous_days: number;
+  previous_days_per_employee: number | null; pending_requests: number; upcoming_days: number;
+  upcoming_requests: number; suppressed: boolean;
+  by_type: { leave_type: string; colour: string | null; days: number; requests: number }[] | null;
+  by_month: { month: string; leave_type: string; days: number }[] | null;
+  departments: { department_id: string | null; department: string; days: number | null; days_per_employee: number | null; suppressed: boolean }[];
+}
+
+export interface PerformanceAnalytics {
+  ratings_recorded: number;
+  rating_distribution: { rating: number; count: number }[] | null;
+  average_rating: number | null;
+  cycles: { id: string; name: string; status: string; ends_on: string; manager_review_due: string | null;
+            reviews: number; completed: number; completion_rate: number | null }[];
+  goals_due: number;
+  goals_by_status: CountSlice[];
+  overdue_goals: number;
+}
+
+export interface LearningAnalytics {
+  mandatory_required: number; mandatory_compliant: number; compliance_rate: number | null;
+  departments: { department_id: string | null; department: string; required: number; compliant: number;
+                 compliance_rate: number | null; suppressed: boolean }[];
+  overdue: number; expiring_soon: number; completions: number;
+  completions_by_month: { month: string; completions: number }[];
+}
+
+export interface Insight {
+  ref: string;
+  section: AnalyticsSection;
+  severity: InsightSeverity;
+  title: string;
+  detail: string;
+  evidence: { label: string; value: number | string; unit: string | null }[];
+  basis: string;
+}
+
+export interface Analytics {
+  as_of: string;
+  period: { months: number; start: string; end: string; previous_start: string; previous_end: string };
+  department: { id: string; name: string } | null;
+  min_group: number;
+  sections: AnalyticsSection[];
+  workforce: WorkforceAnalytics;
+  recruitment: RecruitmentAnalytics | null;
+  leave: LeaveAnalytics | null;
+  performance: PerformanceAnalytics | null;
+  learning: LearningAnalytics | null;
+  insights: Insight[];
+}
+
+export interface BriefingSource { ref: string; kind: "metric" | "insight"; section: AnalyticsSection; title: string; detail: string }
+
+export interface Briefing {
+  id: string;
+  status: "running" | "completed" | "failed" | "blocked";
+  months: number;
+  department_id: string | null;
+  department: string | null;
+  sections: AnalyticsSection[];
+  content: { summary: string; points: { text: string; refs: string[] }[]; questions: string[] } | null;
+  sources: BriefingSource[];
+  error: string | null;
+  model: string | null;
+  requested_by: string | null;
+  created_at: string;
+  finished_at: string | null;
+  out_of_date: boolean;
+}
+
+export interface BriefingOverview {
+  configured: boolean;
+  enabled: boolean;
+  can_generate: boolean;
+  reason: string | null;
+  briefings: Briefing[];
+}
