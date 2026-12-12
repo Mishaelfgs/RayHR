@@ -310,9 +310,10 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
   tenant-scoped with RLS like everything else.
 
 ## Scheduled jobs guardrails (Phase 4)
-- **Built in, not configurable.** Three jobs live in `app/automation/jobs.py`: ending
+- **Built in, not configurable.** Five jobs live in `app/automation/jobs.py`: ending
   employment after a scheduled last day (daily), carrying unused leave over (yearly,
-  1 January) and expiring carried-over leave (monthly). Each runs through the same
+  1 January), expiring carried-over leave (monthly), deleting expired report files
+  (daily) and bringing in new policy versions (daily). Each runs through the same
   service functions people use, never raw SQL on HR tables.
 - **Once per period.** A run is a `scheduled_job_runs` row keyed by organisation, job and
   period (a date, `YYYY-MM` or `YYYY`), claimed with `INSERT … ON CONFLICT` and a
@@ -438,9 +439,25 @@ approval requests and decisions are all recorded.
 
 ## Policy library (Phase 6)
 - **What goes in.** HR (`documents.manage`) adds company documents, which everyone can
-  already open, to the library, each with an optional effective date. Employee records
-  and HR-only files can't be added. Deleting the document removes it from the library,
-  and every addition, removal, re-read and date change is audited.
+  already open, to the library. Employee records and HR-only files can't be added.
+  Deleting the document removes it from the library, and every addition, removal,
+  re-read, date change, move and rename is audited.
+- **Policies and versions.** Each library document (`knowledge_sources`) is a version of
+  a policy (`knowledge_policies`, name unique per organisation ignoring case). Versions
+  are ordered by `effective_from`; only the first may have none, meaning in effect from
+  the start, and a unique constraint (`NULLS NOT DISTINCT`) stops two versions sharing a
+  date. The version in effect is the latest whose date has come in the organisation's
+  time zone; later ones are *scheduled*, earlier ones *superseded*. Every version is read
+  as soon as it's added, so a scheduled one is ready on its date. Removing the version in
+  effect puts the one before it back in effect, and the audit entry says so; a policy
+  left with no versions is deleted.
+- **The day a version comes in.** Search needs no job: it picks the version in effect at
+  query time. The daily `policy_versions` job marks each version whose date has come
+  (`effect_noted_at`, claimed `FOR UPDATE`, so it's announced once), audits
+  `knowledge.version_in_effect` with the version it replaces, and notifies everyone
+  holding `documents.manage`. If the version can't be read the notification is a warning
+  and is also emailed. A version dated today or earlier when it's added or re-dated is
+  marked at once, so the job doesn't announce what HR just did.
 - **Reading.** The worker, never a web request, reads PDF (pypdf), Word (the document
   XML only: no macros or external parts, and a file with a DTD is refused) and text files into passages of about 1,000
   characters that keep the heading they fall under and the page they start on. Limits
@@ -457,15 +474,21 @@ approval requests and decisions are all recorded.
   (`RAYHR_AI_EMBEDDING_MODEL`) and the organisation hasn't turned the AI off, the query
   is also embedded and compared by cosine distance with passages embedded by the same
   model, within a relatedness cut-off. The two rankings are fused with reciprocal rank
-  fusion (k = 60). Only passages from documents that are company-wide, not deleted and in
-  effect today (organisation time zone) are returned. If the provider fails, search falls
-  back to keywords and says so.
+  fusion (k = 60). Only passages from documents that are company-wide, not deleted and
+  the version of their policy in effect today (organisation time zone) are returned, by
+  a `NOT EXISTS` on a newer version whose date has come. There is no fallback to an
+  older version: if the version in effect can't be read, the policy returns nothing
+  rather than a rule that no longer applies. Each hit carries its policy's name and
+  `changes_on`, the date of the policy's next version. If the provider fails, search
+  falls back to keywords and says so.
 - **What leaves RayHR.** Without an embedding model, nothing. With one, the worker sends
   each library document's passages to the provider once (audited as
   `knowledge.embedded`, with the model), and each search sends the query. A failure is
   retried hourly; keyword search works meanwhile.
 - **Cited answers.** The Policies specialist's only tool is `search_policies`, which
-  returns passages labelled P1, P2… with the untrusted-text note. Refs are unique within
+  returns passages labelled P1, P2… with the untrusted-text note, each with its policy
+  and, when a new version is scheduled, `changes_on`, which the instructions say to
+  mention when the answer could change. Refs are unique within
   a conversation, and earlier ones keep their meaning in follow-ups. The instructions say
   to answer only from passages, cite each one in square brackets, and say when the
   policies don't cover a question. The `cited_sources` output guardrail withholds an
@@ -720,6 +743,5 @@ daily by a Compose service built on the official `postgres` image.
     manifests aren't written.
 
 ## Planned evolution
-- **Phase 6 (continued):** policy versions that replace one another on their effective
-  date, approximate vector indexes if libraries grow past exact search, and reports
-  people define themselves from the same safe building blocks.
+- **Phase 6 (continued):** approximate vector indexes if libraries grow past exact
+  search, and reports people define themselves from the same safe building blocks.

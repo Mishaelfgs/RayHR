@@ -32,6 +32,7 @@ import type {
   OversightRun,
   AckStatus,
   KnowledgeSource,
+  KnowledgePolicy,
   LibrarySummary,
   PolicySearchResults,
   JobInfo,
@@ -966,13 +967,13 @@ function invalidateLibrary(qc: ReturnType<typeof useQueryClient>) {
 export const useLibrarySummary = (enabled = true) =>
   useQuery({ queryKey: ["knowledge", "summary"], queryFn: () => api.get<LibrarySummary>("/knowledge/summary"), enabled });
 
-/** Refreshes every few seconds while a document is waiting to be read. */
-export const useLibrarySources = (enabled = true) =>
+/** The library's policies with their versions. Refreshes every few seconds while a document is waiting to be read. */
+export const useLibraryPolicies = (enabled = true) =>
   useQuery({
-    queryKey: ["knowledge", "sources"],
-    queryFn: () => api.get<KnowledgeSource[]>("/knowledge/sources"),
+    queryKey: ["knowledge", "policies"],
+    queryFn: () => api.get<KnowledgePolicy[]>("/knowledge/policies"),
     enabled,
-    refetchInterval: (q) => (q.state.data?.some((s) => s.status === "queued") ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.some((p) => p.versions.some((v) => v.status === "queued")) ? 3000 : false),
   });
 
 export const usePolicySearch = (q: string) =>
@@ -986,7 +987,27 @@ export const usePolicySearch = (q: string) =>
 export function useAddToLibrary() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { document_id: string; effective_from: string | null }) => api.post<KnowledgeSource>("/knowledge/sources", body),
+    /** With policy_id it's a new version of that policy; otherwise a policy of its own, named policy_name or after the document. */
+    mutationFn: (body: { document_id: string; effective_from: string | null; policy_id?: string; policy_name?: string }) =>
+      api.post<KnowledgeSource>("/knowledge/sources", body),
+    onSuccess: () => invalidateLibrary(qc),
+  });
+}
+
+export function useRenamePolicy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => api.patch<KnowledgePolicy>(`/knowledge/policies/${id}`, { name }),
+    onSuccess: () => invalidateLibrary(qc),
+  });
+}
+
+/** File a version under another policy (policy_id), or make it a policy of its own (name). */
+export function useMoveVersion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; policy_id?: string; name?: string }) =>
+      api.post<KnowledgeSource>(`/knowledge/sources/${id}/move`, body),
     onSuccess: () => invalidateLibrary(qc),
   });
 }

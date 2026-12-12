@@ -31,6 +31,7 @@ from app.models import (
     Employee,
     Goal,
     JobRequisition,
+    KnowledgePolicy,
     KnowledgeSource,
     LeaveType,
     Organisation,
@@ -211,8 +212,12 @@ def build(db: Session, today: date) -> World:
     db.add(handbook)
     db.flush()
     db.add(DocumentContent(organisation_id=org.id, document_id=handbook.id, data=text))
+    policy = KnowledgePolicy(organisation_id=org.id, name=HANDBOOK)
+    db.add(policy)
+    db.flush()
     source = KnowledgeSource(organisation_id=org.id, document_id=handbook.id,
-                             next_attempt_at=datetime.now(UTC))
+                             policy_id=policy.id, next_attempt_at=datetime.now(UTC),
+                             effect_noted_at=datetime.now(UTC))
     db.add(source)
     db.commit()
     knowledge.index_one(org.id, source.id, datetime.now(UTC))  # read it now, not by the worker

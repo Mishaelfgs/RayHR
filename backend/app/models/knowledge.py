@@ -1,10 +1,14 @@
 """The policy library: company documents read into passages that can be searched.
 
-A source is one company-wide document that HR added to the library, with the date its
-policy takes effect. The worker reads it into chunks: passages of a few paragraphs with
-the page or section they came from, so every search result can cite its place. Chunks
-carry a full-text index and, when an embedding model is configured, an embedding for
-meaning-based search (pgvector). Both tables are under row-level security.
+A policy (the leave policy, the handbook) has one or more versions. Each version is a
+source: one company-wide document that HR added to the library, with the date it takes
+effect. On any day the policy's version in effect is the latest one whose date has come,
+and only that version is searched: earlier ones are history, later ones are scheduled.
+
+The worker reads each source into chunks: passages of a few paragraphs with the page or
+section they came from, so every search result can cite its place. Chunks carry a
+full-text index and, when an embedding model is configured, an embedding for
+meaning-based search (pgvector). All three tables are under row-level security.
 """
 
 import uuid
@@ -36,13 +40,31 @@ from app.models.enums import KnowledgeStatus
 SEARCH_CONFIG = "english"
 
 
+class KnowledgePolicy(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
+    """A policy whose versions replace one another on the dates they take effect."""
+
+    __tablename__ = "knowledge_policies"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "name", name="uq_knowledge_policies_name"),
+    )
+
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
 class KnowledgeSource(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
     __tablename__ = "knowledge_sources"
     __table_args__ = (
         UniqueConstraint("organisation_id", "document_id", name="uq_knowledge_sources_document"),
+        # Two versions of a policy can't take effect on the same day, and only one can have
+        # no date (in effect from the start).
+        UniqueConstraint("policy_id", "effective_from", name="uq_knowledge_sources_version",
+                         postgresql_nulls_not_distinct=True),
         Index("ix_knowledge_sources_status", "status", "next_attempt_at"),
     )
 
+    policy_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_policies.id", ondelete="CASCADE"),
+        nullable=False, index=True)
     document_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
     effective_from: Mapped[date | None] = mapped_column(Date)
@@ -60,8 +82,12 @@ class KnowledgeSource(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMix
     indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    # When RayHR recorded that this version took effect (and told HR). Versions added or
+    # dated in the past are noted at once; scheduled ones by the daily job on their date.
+    effect_noted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     document: Mapped[Document] = relationship(lazy="joined")
+    policy: Mapped[KnowledgePolicy] = relationship(lazy="joined")
 
 
 class KnowledgeChunk(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):

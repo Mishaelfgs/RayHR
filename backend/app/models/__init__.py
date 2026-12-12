@@ -34,7 +34,7 @@ from app.models.identity import (
     role_permissions,
     user_roles,
 )
-from app.models.knowledge import KnowledgeChunk, KnowledgeSource
+from app.models.knowledge import KnowledgeChunk, KnowledgePolicy, KnowledgeSource
 from app.models.learning import Course, CourseAssignment
 from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHoliday
 from app.models.notification import EmailMessage, Notification
@@ -63,6 +63,7 @@ __all__ = [
     "ReportRun",
     "ReportSchedule",
     "KnowledgeChunk",
+    "KnowledgePolicy",
     "KnowledgeSource",
     "BackupRun",
     "AccountToken",

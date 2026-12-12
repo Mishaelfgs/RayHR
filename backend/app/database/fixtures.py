@@ -696,10 +696,18 @@ REPORTING INCIDENTS
 Report suspected phishing, malware or data loss to security straight away, even if you
 are unsure. Don't try to investigate it yourself."""
 
+SECURITY_AI_TEXT = """
+
+AI TOOLS
+
+Only use AI tools that IT has approved. Never paste employee, customer or financial data
+into any other AI tool."""
+
 
 def seed_documents(db, org: Organisation) -> bool:
-    """Documents fixtures: two letter templates, three company documents (two asking for
-    acknowledgement, partly acknowledged), and a handful of documents on employee records,
+    """Documents fixtures: two letter templates, five company documents (two asking for
+    acknowledgement, partly acknowledged; four in the policy library as two policies with
+    two versions each), and a handful of documents on employee records,
     some with expiry dates. Every file says it is development fixture data. Idempotent."""
     from app.models import Document, DocumentAcknowledgement
     from app.models.enums import DocumentCategory as C
@@ -741,19 +749,40 @@ def seed_documents(db, org: Organisation) -> bool:
              "manager.\n\nCongratulations,\n\nHR team"))
 
     today = documents.today(db, org.id)
+    # The policy library keeps versions: last year's handbook, replaced on 1 January.
+    old_handbook = documents.upload(
+        db, hr_actor, hr_perms, filename=f"employee-handbook-{today.year - 1}.pdf",
+        employee_id=None, data=pdf(f"Employee handbook {today.year - 1}", HANDBOOK_TEXT
+                                   .replace("25 days of annual leave", "23 days of annual leave")
+                                   .replace("up to two days a week", "up to one day a week")),
+        title=f"Employee handbook {today.year - 1}", category=C.POLICY, visibility=V.COMPANY,
+        requires_ack=False)
     handbook = documents.upload(
-        db, hr_actor, hr_perms, filename="employee-handbook-2026.pdf", employee_id=None,
-        data=pdf("Employee handbook 2026", HANDBOOK_TEXT),
-        title="Employee handbook 2026", category=C.POLICY, visibility=V.COMPANY,
+        db, hr_actor, hr_perms, filename=f"employee-handbook-{today.year}.pdf", employee_id=None,
+        data=pdf(f"Employee handbook {today.year}", HANDBOOK_TEXT),
+        title=f"Employee handbook {today.year}", category=C.POLICY, visibility=V.COMPANY,
         requires_ack=True)
     security = documents.upload(
         db, hr_actor, hr_perms, filename="information-security-policy.pdf", employee_id=None,
         data=pdf("Information security policy", SECURITY_TEXT),
         title="Information security policy", category=C.POLICY, visibility=V.COMPANY,
         requires_ack=True)
-    # Both go in the policy library; the worker reads them on its next pass.
-    for doc in (handbook, security):
-        knowledge.add_source(db, hr_actor, document_id=doc.id, effective_from=None)
+    next_security = documents.upload(
+        db, hr_actor, hr_perms, filename=f"information-security-policy-{today.year + 1}.pdf",
+        employee_id=None, data=pdf(f"Information security policy from {today.year + 1}",
+                                   SECURITY_TEXT.replace("within one hour", "within 30 minutes")
+                                   + SECURITY_AI_TEXT),
+        title=f"Information security policy from {today.year + 1}", category=C.POLICY,
+        visibility=V.COMPANY, requires_ack=False)
+    # All go in the policy library; the worker reads them on its next pass. The handbook
+    # has an earlier version and the security policy a new version taking effect next year.
+    old = knowledge.add_source(db, hr_actor, document_id=old_handbook.id, effective_from=None,
+                               policy_name="Employee handbook")
+    knowledge.add_source(db, hr_actor, document_id=handbook.id, policy_id=old.policy_id,
+                         effective_from=date(today.year, 1, 1))
+    sec = knowledge.add_source(db, hr_actor, document_id=security.id, effective_from=None)
+    knowledge.add_source(db, hr_actor, document_id=next_security.id, policy_id=sec.policy_id,
+                         effective_from=date(today.year + 1, 1, 1))
     documents.upload(
         db, hr_actor, hr_perms, filename="holidays.txt", employee_id=None,
         data=f"Public holidays {today.year + 1}\n(Development fixture)\n".encode(),

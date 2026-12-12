@@ -94,6 +94,20 @@ def _run_report_retention(db: Session, actor: Actor, today: date) -> tuple[str, 
             {"deleted": deleted})
 
 
+def _run_policy_versions(db: Session, actor: Actor, today: date) -> tuple[str, dict]:
+    from app.services.knowledge import note_versions
+    noted = note_versions(db, actor, today)
+    db.commit()
+    if not noted:
+        return "No new policy version took effect", {"versions": 0}
+    unreadable = sum(not n["searchable"] for n in noted)
+    names = ", ".join(f"{n['version']} ({n['policy']})" for n in noted[:5])
+    more = f" and {len(noted) - 5} more" if len(noted) > 5 else ""
+    tail = f"; {unreadable} can't be searched yet, HR was warned" if unreadable else ""
+    return f"Now in effect: {names}{more}{tail}", {"versions": len(noted),
+                                                   "not_searchable": unreadable}
+
+
 JOBS: dict[str, Job] = {j.key: j for j in [
     Job("terminations", "End employment after the last day",
         "Ends employment for people whose scheduled last day has passed: their status "
@@ -109,6 +123,10 @@ JOBS: dict[str, Job] = {j.key: j for j in [
         "Deletes the files of report runs older than 30 days. The run stays in the history, "
         "marked as expired.",
         "Every day, just after midnight", lambda d: d.isoformat(), _run_report_retention),
+    Job("policy_versions", "Bring in new policy versions",
+        "Records each policy version on the day it takes effect and tells HR, warning when "
+        "it can't be read. Search uses the version in effect from midnight either way.",
+        "Every day, just after midnight", lambda d: d.isoformat(), _run_policy_versions),
 ]}
 
 
