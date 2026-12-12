@@ -1,6 +1,6 @@
 [project]
 name = "rayhr-backend"
-version = "0.1.0"
+version = "0.20.0"
 description = "RayHR backend API: HR services, automation and agent orchestration foundations"
 requires-python = ">=3.12"
 dependencies = [

@@ -82,15 +82,106 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Lint shell scripts
-        run: shellcheck infrastructure/backup/rayhr-backup infrastructure/docker/postgres/*.sh
+        run: |
+          shellcheck infrastructure/backup/rayhr-backup infrastructure/docker/postgres/*.sh \
+            infrastructure/deployment/smoke-test
       - name: Check the Prometheus config and test the alert rules
         run: |
           promtool() {
             docker run --rm -v "$PWD/infrastructure/observability:/etc/prometheus:ro" \
+              -v "$PWD/infrastructure/deployment/prometheus.yml:/etc/prometheus/production.yml:ro" \
               --entrypoint promtool prom/prometheus:v3.5.0 "$@"
           }
           promtool check config /etc/prometheus/prometheus.yml
+          promtool check config --syntax-only /etc/prometheus/production.yml
           promtool test rules /etc/prometheus/alerts.test.yml
+      - name: Check the Caddyfile
+        run: |
+          docker run --rm -e RAYHR_DOMAIN=hr.example.com \
+            -v "$PWD/infrastructure/deployment/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  deployment:
+    # The production stack from infrastructure/deployment, built from this commit and run
+    # as on a server, with Caddy's own certificate for localhost.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infrastructure/deployment
+    steps:
+      - uses: actions/checkout@v4
+      - name: Settings for a localhost trial
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q age
+          age-keygen -o "$RUNNER_TEMP/backup-key.txt" 2>/dev/null
+          chmod 644 "$RUNNER_TEMP/backup-key.txt"  # a throwaway key, readable by the image's user
+          db_password="$(openssl rand -hex 16)"
+          echo "DB_PASSWORD=$db_password" >> "$GITHUB_ENV"
+          {
+            echo RAYHR_VERSION=ci
+            echo RAYHR_IMAGE_PREFIX=rayhr-ci
+            echo RAYHR_DOMAIN=localhost
+            echo "POSTGRES_SUPERUSER_PASSWORD=$(openssl rand -hex 16)"
+            echo "RAYHR_DB_PASSWORD=$db_password"
+            echo "RAYHR_JWT_SECRET=$(openssl rand -hex 32)"
+            echo "RAYHR_METRICS_TOKEN=$(openssl rand -hex 16)"
+            echo "RAYHR_BACKUP_AGE_RECIPIENTS=$(age-keygen -y "$RUNNER_TEMP/backup-key.txt")"
+          } > .env
+      - name: Build the images
+        run: docker compose build
+      - name: Start the stack
+        run: |
+          docker compose --profile monitoring up -d
+          for _ in $(seq 60); do
+            curl -skf https://localhost/api/v1/health/ready && break
+            sleep 5
+          done
+          docker compose ps -a
+      - name: Preflight
+        run: docker compose run --rm --no-deps backend python -m app.manage check
+      - name: Smoke test through Caddy
+        run: ./smoke-test --insecure https://localhost
+      - name: First organisation, invitation and sign-in through Caddy
+        run: |
+          docker compose run --rm --no-deps -T backend python -m app.manage \
+            create-organisation --name "CI Ltd" --slug ci --admin-email admin@ci.example \
+            --admin-name "CI Admin" | tee "$RUNNER_TEMP/org.txt"
+          token="$(grep -o 'token=[A-Za-z0-9_-]*' "$RUNNER_TEMP/org.txt" | head -1 | cut -d= -f2)"
+          api() {
+            curl -sSf --insecure -b "$RUNNER_TEMP/jar" -c "$RUNNER_TEMP/jar" \
+              -H 'X-Requested-With: RayHR' -H 'Content-Type: application/json' "$@"
+          }
+          api -d "{\"token\": \"$token\", \"password\": \"Ci-$(openssl rand -hex 12)\"}" \
+            https://localhost/api/v1/auth/password-link/use > /dev/null
+          api https://localhost/api/v1/auth/me | jq -e '.email == "admin@ci.example"'
+      - name: The API records the client's address, not Caddy's
+        run: |
+          ip="$(docker compose exec -T db psql -U postgres -d rayhr -tAc \
+            "SELECT ip_address FROM audit_events WHERE action = 'auth.invite_accepted'")"
+          caddy="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' \
+            "$(docker compose ps -q caddy)")"
+          echo "recorded: $ip; Caddy: $caddy"
+          [[ -n "$ip" && " $caddy " != *" $ip "* ]]
+      - name: Prometheus scrapes every API replica
+        run: |
+          for _ in $(seq 30); do
+            up="$(curl -sfG http://127.0.0.1:9090/api/v1/query \
+              --data-urlencode 'query=sum(up{job="rayhr-api"})' | jq -r '.data.result[0].value[1] // 0')"
+            [[ "$up" == 2 ]] && break
+            sleep 5
+          done
+          echo "replicas up: $up"
+          [[ "$up" == 2 ]]
+      - name: Back up and restore-check the production database
+        run: |
+          docker compose run --rm --no-deps backup create
+          docker compose run --rm --no-deps \
+            -v "$RUNNER_TEMP/backup-key.txt:/run/secrets/key:ro" \
+            -e RAYHR_BACKUP_AGE_IDENTITY_FILE=/run/secrets/key backup \
+            verify latest "postgresql://rayhr:$DB_PASSWORD@db:5432/rayhr_restore_check"
+      - name: Logs
+        if: failure()
+        run: docker compose --profile monitoring logs --no-color --tail 300
 
   frontend:
     runs-on: ubuntu-latest

@@ -11,5 +11,6 @@ RUN useradd --system --uid 1001 rayhr && chown -R rayhr /app
 USER rayhr
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
-# Apply migrations, then serve.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"]
+# Apply migrations, then serve (development compose; the production stack runs a
+# separate migrate job and its own server command).
+CMD ["sh", "-c", "python -m app.manage migrate && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"]

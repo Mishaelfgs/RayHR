@@ -1,0 +1,261 @@
+# RayHR production stack for a single server. docs/deployment.md is the runbook.
+#
+#   cd infrastructure/deployment
+#   cp .env.example .env            # then fill it in; never commit it
+#   docker compose pull             # published images (or: docker compose build)
+#   docker compose up -d
+#   docker compose run --rm backend python -m app.manage check
+#
+# Only Caddy is published (ports 80 and 443). It obtains and renews the TLS certificate,
+# sends /api/* to the API and everything else to the web app. The API's /metrics is never
+# routed, the database and Redis sit on a network with no way out, and every application
+# container runs as an unprivileged user with no Linux capabilities.
+
+name: rayhr
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+# Application containers: no capabilities, no privilege gain, read-only root filesystem.
+x-locked-down: &locked-down
+  restart: unless-stopped
+  logging: *logging
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m
+
+x-backend-image: &backend-image
+  image: ${RAYHR_IMAGE_PREFIX:-ghcr.io/mishaelfgs/rayhr}-backend:${RAYHR_VERSION:?set RAYHR_VERSION in .env}
+  build:
+    context: ../..
+    dockerfile: infrastructure/docker/backend.Dockerfile
+
+# Settings shared by the API, the worker and the migration job.
+x-backend-env: &backend-env
+  RAYHR_ENVIRONMENT: production
+  RAYHR_DATABASE_URL: postgresql+psycopg://${RAYHR_DB_USER:-rayhr}:${RAYHR_DB_PASSWORD:?set in .env}@db:5432/${RAYHR_DB_NAME:-rayhr}
+  RAYHR_JWT_SECRET: ${RAYHR_JWT_SECRET:?set in .env}
+  RAYHR_SECRETS_KEY: ${RAYHR_SECRETS_KEY:-}
+  RAYHR_AUTH_COOKIE_SECURE: "true"
+  RAYHR_APP_URL: https://${RAYHR_DOMAIN:?set in .env}
+  RAYHR_CORS_ORIGINS: '["https://${RAYHR_DOMAIN}"]'
+  RAYHR_REDIS_URL: redis://redis:6379/0
+  RAYHR_LOG_LEVEL: ${RAYHR_LOG_LEVEL:-INFO}
+  RAYHR_EMAIL_BACKEND: smtp
+  RAYHR_SMTP_HOST: ${RAYHR_SMTP_HOST:-}
+  RAYHR_SMTP_PORT: ${RAYHR_SMTP_PORT:-587}
+  RAYHR_SMTP_SECURITY: ${RAYHR_SMTP_SECURITY:-starttls}
+  RAYHR_SMTP_USERNAME: ${RAYHR_SMTP_USERNAME:-}
+  RAYHR_SMTP_PASSWORD: ${RAYHR_SMTP_PASSWORD:-}
+  RAYHR_EMAIL_FROM: ${RAYHR_EMAIL_FROM:-}
+  RAYHR_AI_API_KEY: ${RAYHR_AI_API_KEY:-}
+  RAYHR_AI_BASE_URL: ${RAYHR_AI_BASE_URL:-}
+  RAYHR_AI_MODEL: ${RAYHR_AI_MODEL:-}
+  RAYHR_AI_API: ${RAYHR_AI_API:-auto}
+  RAYHR_METRICS_TOKEN: ${RAYHR_METRICS_TOKEN:-}
+  RAYHR_OTEL_ENDPOINT: ${RAYHR_OTEL_ENDPOINT:-}
+  RAYHR_OTEL_SAMPLE_RATIO: ${RAYHR_OTEL_SAMPLE_RATIO:-0.1}
+  RAYHR_WORKER_POLL_SECONDS: ${RAYHR_WORKER_POLL_SECONDS:-5}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      RAYHR_DOMAIN: ${RAYHR_DOMAIN}
+    ports:
+      - "${RAYHR_HTTP_PORT:-80}:80"
+      - "${RAYHR_HTTPS_PORT:-443}:443"
+      - "${RAYHR_HTTPS_PORT:-443}:443/udp"  # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data  # certificates and the ACME account: keep it
+      - caddy-config:/config
+    networks: [edge, app]
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+
+  frontend:
+    <<: *locked-down
+    image: ${RAYHR_IMAGE_PREFIX:-ghcr.io/mishaelfgs/rayhr}-frontend:${RAYHR_VERSION}
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/frontend.Dockerfile
+    tmpfs:
+      - /tmp:size=64m
+      - /app/.next/cache:size=128m,mode=1777
+    networks: [edge]  # the browser reaches the API through Caddy, never through here
+
+  # Applies database migrations, then exits; the API and worker wait for it. Migrations
+  # keep the previous release working, and a database lock stops two runs overlapping.
+  # On a rollback it finds the newer schema and leaves it alone.
+  migrate:
+    <<: [*locked-down, *backend-image]
+    restart: "no"
+    command: ["python", "-m", "app.manage", "migrate"]
+    environment: *backend-env
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    <<: [*locked-down, *backend-image]
+    # One process per container; add replicas for more capacity (rate limits are shared
+    # through Redis). Caddy spreads requests across them. Proxy headers are trusted from
+    # any peer because only Caddy, the worker and Prometheus can reach this port, and
+    # Caddy replaces any X-Forwarded-For a client sends.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header",
+              "--timeout-graceful-shutdown", "20"]
+    environment: *backend-env
+    deploy:
+      replicas: ${RAYHR_API_REPLICAS:-2}
+    stop_grace_period: 30s
+    healthcheck:
+      # Ready: the database answers and its schema matches this release.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks: [app, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    # Workflows, scheduled HR jobs and email delivery. Run exactly one.
+    <<: [*locked-down, *backend-image]
+    command: ["python", "-m", "app.automation.worker"]
+    environment: *backend-env
+    stop_grace_period: 30s
+    networks: [app, data]  # app: outbound SMTP and AI provider
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+      # The application's own role is created as an ordinary (non-superuser) role, so
+      # row-level security applies to it.
+      RAYHR_DB_USER: ${RAYHR_DB_USER:-rayhr}
+      RAYHR_DB_PASSWORD: ${RAYHR_DB_PASSWORD}
+      RAYHR_DB_NAME: ${RAYHR_DB_NAME:-rayhr}
+    volumes:
+      - rayhr-pgdata:/var/lib/postgresql/data
+      - ../docker/postgres:/docker-entrypoint-initdb.d:ro
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${RAYHR_DB_NAME:-rayhr}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [data]
+
+  redis:
+    # Rate-limit counters only: nothing to persist.
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    command: ["redis-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [data]
+
+  # Encrypted daily backups into the rayhr-backups volume, recorded in the database and
+  # alerted on. Copy them off the server with RAYHR_BACKUP_UPLOAD_CMD (README › Backups).
+  backup:
+    restart: unless-stopped
+    logging: *logging
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Not read-only: restore checks decrypt a whole dump into /tmp first.
+    image: ${RAYHR_IMAGE_PREFIX:-ghcr.io/mishaelfgs/rayhr}-backup:${RAYHR_VERSION}
+    build:
+      context: ../..
+      dockerfile: infrastructure/backup/Dockerfile
+    init: true
+    environment:
+      RAYHR_BACKUP_DATABASE_URL: postgresql://${RAYHR_DB_USER:-rayhr}:${RAYHR_DB_PASSWORD}@db:5432/${RAYHR_DB_NAME:-rayhr}
+      RAYHR_BACKUP_AGE_RECIPIENTS: ${RAYHR_BACKUP_AGE_RECIPIENTS:?set in .env - backups are encrypted to these public keys}
+      RAYHR_BACKUP_AT: ${RAYHR_BACKUP_AT:-02:30}
+      RAYHR_BACKUP_KEEP_DAYS: ${RAYHR_BACKUP_KEEP_DAYS:-14}
+      RAYHR_BACKUP_KEEP_MIN: ${RAYHR_BACKUP_KEEP_MIN:-3}
+      RAYHR_BACKUP_UPLOAD_CMD: ${RAYHR_BACKUP_UPLOAD_CMD:-}
+      RAYHR_BACKUP_VERIFY_URL: ${RAYHR_BACKUP_VERIFY_URL:-}
+      RAYHR_BACKUP_VERIFY_DAYS: ${RAYHR_BACKUP_VERIFY_DAYS:-7}
+      RAYHR_BACKUP_AGE_IDENTITY_FILE: ${RAYHR_BACKUP_AGE_IDENTITY_FILE:-}
+    volumes:
+      - rayhr-backups:/backups
+    networks: [app, data]  # app: for an upload command that copies backups off-site
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # --- Optional monitoring: docker compose --profile monitoring up -d -----------------
+  # Scrapes every API replica and evaluates RayHR's alert rules. The UI listens on the
+  # server's loopback only: reach it through an SSH tunnel (ssh -L 9090:localhost:9090).
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    logging: *logging
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml",
+              "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=30d"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    secrets:
+      - source: metrics_token
+        target: rayhr-metrics-token
+        mode: 0444  # Prometheus runs as an unprivileged user
+    ports:
+      - "127.0.0.1:${RAYHR_PROMETHEUS_PORT:-9090}:9090"
+    networks: [app]
+
+secrets:
+  metrics_token:
+    environment: RAYHR_METRICS_TOKEN
+
+networks:
+  edge: {}
+  app: {}
+  data:
+    internal: true  # no route to the internet
+
+volumes:
+  rayhr-pgdata:
+  rayhr-backups:
+  caddy-data:
+  caddy-config:
+  prometheus-data:

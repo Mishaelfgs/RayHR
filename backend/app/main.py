@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
 
+from app import __version__
 from app.api.v1.router import api_router
 from app.core import metrics
 from app.core.config import get_settings
@@ -73,7 +74,7 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
     app = FastAPI(
         title="RayHR API",
-        version="0.1.0",
+        version=__version__,
         description="RayHR — Your Intelligent People Operations Partner.",
         # The interactive API docs load scripts from a CDN, so they're off in production.
         openapi_url=None if settings.is_production else f"{settings.api_v1_prefix}/openapi.json",

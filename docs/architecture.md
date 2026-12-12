@@ -230,7 +230,7 @@ for `employees.read_sensitive`. High- and critical-risk approvals also need
 ## Documents guardrails (Phase 3)
 - **Storage.** File bytes live in Postgres (`document_contents`) under the same RLS
   policy as everything else, so another tenant's file can't be read even by a buggy
-  query. Object storage with per-tenant keys is planned for Phase 7.
+  query. Object storage with per-tenant keys is later work.
 - **Visibility.** Each document is *company* (everyone), *shared* (the employee and
   their line manager), *private* (the employee and HR) or *HR only*. The rule is applied
   once in Python and once as the SQL filter for lists, and both are tested.
@@ -532,12 +532,66 @@ daily by a Compose service built on the official `postgres` image.
   - To recover a single organisation, restore into a scratch database and copy its rows
     across by hand. RayHR has no tool for that.
 
+## Deployment (Phase 7)
+`infrastructure/deployment/` holds the production stack for one server; the runbook is
+[deployment.md](deployment.md).
+
+- **One way in.** Caddy is the only published service. It terminates TLS (automatic
+  certificates), redirects HTTP, sends `/api/*` to the API replicas and the rest to the
+  web app, and caps request bodies (12 MB for the API, 1 MB otherwise).
+  - `/metrics` is never routed. Prometheus scrapes each replica on the internal network,
+    with the bearer token.
+  - The web app has no network path to the API: the browser reaches the API through
+    Caddy, same-origin, so the session cookie stays first-party.
+- **Client addresses.** Sign-in limits and the audit trail use the client's address.
+  - Caddy replaces `X-Forwarded-For` with the single address it resolved itself. It
+    ignores what the client sent, unless a load balancer in front is listed in
+    `trusted_proxies`.
+  - Uvicorn trusts proxy headers from any peer. That's safe only because the API port
+    is reachable from nothing but Caddy, the worker, the backup job and Prometheus, none
+    of which forward client headers.
+  - CI checks that the address recorded on a sign-in isn't Caddy's.
+- **Networks.** `edge` joins Caddy and the web app. `app` joins Caddy, the API, the
+  worker, the backup job and Prometheus. `data` joins the database, Redis and everything
+  that uses them, and has no route to the internet.
+- **Containers.**
+  - The API, worker, migration job and web app run as uid 1001 with every Linux
+    capability dropped, `no-new-privileges` and a read-only root filesystem (with a small
+    `/tmp`).
+  - The backup job keeps a writable filesystem, because restore checks decrypt into
+    `/tmp`.
+  - Caddy keeps only `NET_BIND_SERVICE`.
+  - `.dockerignore` keeps `.env` files, virtualenvs and `node_modules` out of images
+    built from a working copy.
+- **Migrations.**
+  - A one-off `migrate` service runs `python -m app.manage migrate` before the API and
+    worker start; they wait for it to succeed.
+  - Alembic's `env.py` holds a PostgreSQL advisory lock for the whole run, so parallel
+    runs (two replicas, or a job and a person) take turns. The second finds nothing to do.
+  - A database that a newer release has already migrated is left alone. Rolling back
+    therefore needs no downgrade: migrations keep the previous release working, the same
+    rule that lets `/health/ready` accept an `ahead` schema.
+- **Operator command line** (`app/manage.py`): `check`, `migrate`, `create-organisation`
+  and `issue-link`.
+  - `check` builds its own database connection, so it can still report everything else
+    while settings are unsafe. It checks the database role isn't a superuser or
+    `BYPASSRLS`, because tenant isolation depends on that.
+  - `create-organisation` and `issue-link` act as the system actor "RayHR operator
+    (command line)". They go through the same services, guards and audit entries as the
+    API.
+  - Their links print once, to the operator's terminal. They are single-use and
+    time-limited, like the emailed ones.
+- **Releases.** A `vX.Y.Z` tag publishes the three images to GHCR, with provenance and
+  an SBOM, after checking the tag matches the code's version. A test keeps the API's
+  version, `pyproject.toml` and `package.json` in step.
+- **Limits.**
+  - One server: Compose doesn't do rolling upgrades, so an upgrade interrupts the API for
+    a few seconds.
+  - Scaling past one server means a managed database and an orchestrator. The images,
+    health probes, shared rate limits and migration job are ready for that; the
+    manifests aren't written.
+
 ## Planned evolution
-- **Phase 4:** workflow models (`Workflow`, `WorkflowExecution`, steps) with idempotency
-  keys, retries and approval steps. In-process runner first; Temporal for durable
-  long-running workflows; n8n for lightweight external integrations.
-- **Phase 5 (remaining):** recruitment screening summaries (never decisions), more
-  specialist tools, and an evaluation suite run against the live model.
 - **Phase 6:** policy ingestion into pgvector with effective dates and versioning, and
   per-organisation retrieval. Retrieved text is treated as untrusted data, never as
   instructions.

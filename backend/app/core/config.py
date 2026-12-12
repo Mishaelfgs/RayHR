@@ -112,32 +112,39 @@ class Settings(BaseSettings):
             return "memory"
         return "redis" if self.redis_url else "memory"
 
-    def validate_for_production(self) -> None:
+    def production_problems(self) -> list[str]:
+        """Every setting that isn't safe for production (empty outside production)."""
         if not self.is_production:
-            return
+            return []
+        problems = []
         if self.jwt_secret.get_secret_value() == _DEV_SECRET or len(
             self.jwt_secret.get_secret_value()
         ) < 32:
-            raise RuntimeError("RAYHR_JWT_SECRET must be set to a strong value in production")
+            problems.append("RAYHR_JWT_SECRET must be set to a strong value in production")
         if not self.auth_cookie_secure:
-            raise RuntimeError("RAYHR_AUTH_COOKIE_SECURE must be true in production")
+            problems.append("RAYHR_AUTH_COOKIE_SECURE must be true in production")
         if self.email_backend == "log":
-            raise RuntimeError("RAYHR_EMAIL_BACKEND=log is for development; use smtp")
+            problems.append("RAYHR_EMAIL_BACKEND=log is for development; use smtp")
         if self.rate_limit_backend == "redis" and not self.redis_url:
-            raise RuntimeError("RAYHR_RATE_LIMIT_BACKEND=redis needs RAYHR_REDIS_URL")
+            problems.append("RAYHR_RATE_LIMIT_BACKEND=redis needs RAYHR_REDIS_URL")
         if self.rate_limit_backend == "auto" and not self.redis_url:
-            raise RuntimeError(
+            problems.append(
                 "Set RAYHR_REDIS_URL so rate limits hold across API instances, or set "
                 "RAYHR_RATE_LIMIT_BACKEND=memory if exactly one API instance runs")
         if "*" in self.cors_origins:
-            raise RuntimeError("RAYHR_CORS_ORIGINS can't be * when cookies are sent")
+            problems.append("RAYHR_CORS_ORIGINS can't be * when cookies are sent")
         if not self.app_url.startswith("https://"):
-            raise RuntimeError("RAYHR_APP_URL must be an https:// address in production")
+            problems.append("RAYHR_APP_URL must be an https:// address in production")
         if self.metrics_token and len(self.metrics_token.get_secret_value()) < 24:
-            raise RuntimeError("RAYHR_METRICS_TOKEN must be at least 24 characters")
+            problems.append("RAYHR_METRICS_TOKEN must be at least 24 characters")
         if self.smtp_host and self.smtp_security == "none" and \
                 self.smtp_host not in ("localhost", "127.0.0.1"):
-            raise RuntimeError("RAYHR_SMTP_SECURITY=none is only allowed for a local relay")
+            problems.append("RAYHR_SMTP_SECURITY=none is only allowed for a local relay")
+        return problems
+
+    def validate_for_production(self) -> None:
+        if problems := self.production_problems():
+            raise RuntimeError("; ".join(problems))
 
     @property
     def email_mode(self) -> Literal["smtp", "log", "not_configured"]:
