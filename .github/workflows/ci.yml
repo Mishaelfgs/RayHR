@@ -40,7 +40,11 @@ jobs:
           # The client tools must match the server (PostgreSQL 16): the runner's newer
           # pg_dump writes archives 16's pg_restore can't read, and its pg_restore sends
           # settings a 16 server rejects.
-          sudo apt-get update -q && sudo apt-get install -y -q age postgresql-client-16
+          # Ubuntu's own archive has only its newest PostgreSQL; the PostgreSQL project's
+          # repository (apt.postgresql.org) has every supported version.
+          sudo apt-get update -q && sudo apt-get install -y -q age postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-16
           echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/16/bin/pg_dump --version && age --version && jq --version
       - run: uv sync --frozen
