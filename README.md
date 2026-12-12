@@ -225,8 +225,10 @@ uploaded documents (they're stored in Postgres), the audit trail and AI run hist
    one on it that adds yours (e.g. `rclone` or the AWS CLI), or sync the volume with your
    provider's tooling.
 
-Without Docker, run `rayhr-backup create` from cron where `pg_dump` (the server's major
-version or newer), `age` and `jq` are installed, with `RAYHR_BACKUP_DATABASE_URL` set.
+Without Docker, run `rayhr-backup create` from cron where `pg_dump` and `pg_restore` of
+the server's major version, `age` and `jq` are installed, with `RAYHR_BACKUP_DATABASE_URL`
+set. Newer tools are refused: their archives can't be read by the server's own
+`pg_restore`.
 
 Each backup is three files:
 - `rayhr-<time>.dump.age`: a `pg_dump` archive, encrypted

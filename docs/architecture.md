@@ -500,6 +500,12 @@ daily by a Compose service built on the official `postgres` image.
   - Each backup gets a SHA-256 file and a JSON manifest: schema revision, exact rows per
     table, the forced-RLS table, policy and audit-trigger counts, and the recipients.
   - A failed run deletes its partial file.
+- **Tool versions:** `pg_dump` and `pg_restore` must not be newer than the server, and
+  the script refuses them if they are.
+  - A newer `pg_dump` writes archives that the server's own `pg_restore` can't read.
+  - A newer `pg_restore` sends settings an older server rejects (`transaction_timeout`,
+    from 17 on).
+  - The backup image ships PostgreSQL 16's tools.
 - **Extensions** belong to a superuser, so restores leave them out:
   - Each one must already exist in the target database; otherwise the restore stops and
     gives the SQL to run.

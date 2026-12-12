@@ -10,7 +10,9 @@ All notable changes to RayHR. Dates are ISO-8601.
   - `create` streams a `pg_dump` archive into age, encrypted to public keys from
     `RAYHR_BACKUP_AGE_RECIPIENTS`. It writes a SHA-256 file and a JSON manifest (schema
     revision, rows per table, row-security summary, recipients), runs an optional upload
-    command and applies retention (14 days, at least the newest 3).
+    command and applies retention (14 days, at least the newest 3). It refuses a
+    `pg_dump` newer than the server, whose archives the server's own `pg_restore` couldn't
+    read.
   - `verify FILE|latest [URL]` checks the checksum and archive. With a scratch database,
     it restores into it, compares the copy with the manifest (schema revision,
     forced-RLS tables, policies, audit triggers, no table emptied), then empties the

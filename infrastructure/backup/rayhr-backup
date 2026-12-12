@@ -134,6 +134,18 @@ finish_run() {  # status size sha revision detail
 COUNTS_SQL="SELECT coalesce(jsonb_object_agg(tablename, (xpath('/row/n/text()', query_to_xml(
               format('SELECT count(*) AS n FROM public.%I', tablename), false, true, '')))[1]::text::bigint), '{}')
             FROM pg_tables WHERE schemaname = 'public'"
+# An archive can be read only by the pg_restore of its pg_dump's major version or a newer
+# one, and a pg_restore newer than the server it restores into sends settings that server
+# rejects (transaction_timeout, from 17 on). So the tools mustn't be newer than the server.
+check_tool_version() {  # tool url
+  local tool server
+  tool="$("$1" --version | awk '{print $3}')"
+  tool="${tool%%[!0-9]*}"
+  server="$(sql "$2" "SELECT current_setting('server_version_num')::int / 10000")"
+  [[ -n "$tool" && -n "$server" ]] || die "can't tell the versions of $1 and the database server"
+  ((tool <= server)) \
+    || die "$1 $tool is newer than the database server (PostgreSQL $server); use $1 $server, as the backup image does"
+}
 security_summary() {  # "<tables with forced RLS> <policies> <audit triggers>"
   sql "$1" "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                      WHERE n.nspname = 'public' AND c.relforcerowsecurity) || ' ' ||
@@ -165,6 +177,7 @@ cmd_create() {
   trap 'die "backup failed at line $LINENO"' ERR
 
   local revision security counts
+  check_tool_version pg_dump "$url"
   revision="$(sql "$url" "SELECT version_num FROM alembic_version")"
   security="$(security_summary "$url")"
   counts="$(sql "$url" "$COUNTS_SQL")"
@@ -236,6 +249,7 @@ check_sum() {
 restore_into() {  # plain-file url [extra pg_restore args]
   local plain="$1" url="$2" ext list
   shift 2
+  check_tool_version pg_restore "$url"
   while read -r ext; do
     sql "$url" "CREATE EXTENSION IF NOT EXISTS \"$ext\"" >/dev/null 2>&1 \
       || die "the target database lacks the $ext extension, which only a superuser can add: run CREATE EXTENSION $ext; in it as a superuser"

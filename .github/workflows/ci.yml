@@ -37,8 +37,12 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_restore_test OWNER rayhr;"
       - name: Install backup tools
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q age
-          pg_dump --version && age --version && jq --version
+          # The client tools must match the server (PostgreSQL 16): the runner's newer
+          # pg_dump writes archives 16's pg_restore can't read, and its pg_restore sends
+          # settings a 16 server rejects.
+          sudo apt-get update -q && sudo apt-get install -y -q age postgresql-client-16
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version && age --version && jq --version
       - run: uv sync --frozen
       - run: uv run ruff check app tests migrations
       - name: Audit dependencies for known vulnerabilities

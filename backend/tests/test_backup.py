@@ -166,14 +166,29 @@ def test_backup_refusals_and_failures_are_recorded(backup_env, tmp_path):
     # A failing dump is recorded and leaves no partial file behind.
     fake = tmp_path / "bin"
     fake.mkdir()
-    (fake / "pg_dump").write_text("#!/bin/sh\necho 'pg_dump: error: simulated' >&2\nexit 1\n")
+    (fake / "pg_dump").write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = --version ] && echo "pg_dump (PostgreSQL) $FAKE_PG_VERSION" && exit 0\n'
+        "echo 'pg_dump: error: simulated' >&2\nexit 1\n")
     (fake / "pg_dump").chmod(0o755)
-    _run({**backup_env, "PATH": f"{fake}:{os.environ['PATH']}"}, "create", ok=False)
+
+    def last_backup_run() -> BackupRun:
+        with system_session() as db:
+            return db.scalars(select(BackupRun).where(BackupRun.kind == "backup")
+                              .order_by(BackupRun.started_at.desc()).limit(1)).one()
+
+    faked = {**backup_env, "PATH": f"{fake}:{os.environ['PATH']}", "FAKE_PG_VERSION": "9.6"}
+    _run(faked, "create", ok=False)
     assert not list(backups.glob("*"))
-    with system_session() as db:
-        failed = db.scalars(select(BackupRun).where(BackupRun.kind == "backup")
-                            .order_by(BackupRun.started_at.desc()).limit(1)).one()
+    failed = last_backup_run()
     assert failed.status == "failed" and failed.finished_at and "backup failed" in failed.detail
+
+    # A pg_dump newer than the server would write an archive the server's own pg_restore
+    # can't read, so it isn't used.
+    newer = _run({**faked, "FAKE_PG_VERSION": "99.1"}, "create", ok=False)
+    assert "pg_dump 99 is newer than the database server" in newer.stderr
+    assert "newer than the database server" in last_backup_run().detail
+    assert not list(backups.glob("*"))
 
     # A changed backup fails its checksum, and the failed restore check is recorded.
     _run(backup_env, "create")
