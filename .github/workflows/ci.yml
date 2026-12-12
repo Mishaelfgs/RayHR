@@ -89,11 +89,11 @@ jobs:
         run: |
           promtool() {
             docker run --rm -v "$PWD/infrastructure/observability:/etc/prometheus:ro" \
-              -v "$PWD/infrastructure/deployment/prometheus.yml:/etc/prometheus/production.yml:ro" \
+              -v "$PWD/infrastructure/deployment:/etc/prometheus-production:ro" \
               --entrypoint promtool prom/prometheus:v3.5.0 "$@"
           }
           promtool check config /etc/prometheus/prometheus.yml
-          promtool check config --syntax-only /etc/prometheus/production.yml
+          promtool check config --syntax-only /etc/prometheus-production/prometheus.yml
           promtool test rules /etc/prometheus/alerts.test.yml
       - name: Check the Caddyfile
         run: |
