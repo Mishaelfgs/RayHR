@@ -52,8 +52,8 @@ SIGN_INS = Counter(
 RATE_LIMITED = Counter(
     "rayhr_rate_limited", "Requests refused by a rate limit", ["limiter"], registry=REGISTRY)
 AI_RUNS = Counter(
-    "rayhr_ai_runs", "AI assistant runs and screening summaries by outcome", ["kind", "outcome"],
-    registry=REGISTRY)
+    "rayhr_ai_runs", "AI assistant runs, screening summaries and briefings by outcome",
+    ["kind", "outcome"], registry=REGISTRY)
 AI_TOKENS = Counter(
     "rayhr_ai_tokens", "Tokens used by AI runs", ["direction"], registry=REGISTRY)
 

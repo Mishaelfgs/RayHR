@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     agents,
+    analytics,
     attendance,
     auth,
     automation,
@@ -38,6 +39,7 @@ api_router.include_router(knowledge.router)
 api_router.include_router(automation.router)
 api_router.include_router(email.router)
 api_router.include_router(agents.router)
+api_router.include_router(analytics.router)
 api_router.include_router(governance.approvals_router)
 api_router.include_router(governance.activity_router)
 api_router.include_router(governance.notifications_router)

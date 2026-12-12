@@ -54,3 +54,20 @@ def test_rls_blocks_writes_into_another_tenant(make_tenant):
         db.add(Department(id=uuid.uuid4(), organisation_id=b.org.id, name="Evil", code="EVIL"))
         with pytest.raises(ProgrammingError, match="row-level security"):
             db.flush()
+
+
+def test_every_tenant_table_has_forced_row_level_security():
+    """A new table with an organisation_id must get the tenant_isolation policy too."""
+    with SessionLocal() as db:
+        missing = db.scalars(text(
+            "SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "
+            "AND a.attname = 'organisation_id' AND NOT a.attisdropped "
+            "WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace "
+            "AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS ("
+            "  SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid "
+            "  AND p.polname = 'tenant_isolation'))")).all()
+        tables = db.scalar(text(
+            "SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
+            "WHERE a.attname = 'organisation_id' AND c.relkind = 'r' "
+            "AND c.relnamespace = 'public'::regnamespace"))
+    assert tables > 30 and missing == []
