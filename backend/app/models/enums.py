@@ -286,3 +286,19 @@ class KnowledgeStatus(enum.StrEnum):
     READY = "ready"              # searchable
     UNSUPPORTED = "unsupported"  # no text RayHR can read (an image, a scanned PDF)
     FAILED = "failed"            # reading it went wrong; see the detail
+
+
+class ReportFormat(enum.StrEnum):
+    CSV = "csv"
+    XLSX = "xlsx"
+
+
+class ReportRunStatus(enum.StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"    # nothing was produced; see the error
+    EXPIRED = "expired"  # the file was deleted after the retention period
+
+
+class ReportFrequency(enum.StrEnum):
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"

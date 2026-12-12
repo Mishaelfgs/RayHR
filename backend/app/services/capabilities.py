@@ -70,7 +70,9 @@ _MODULES = [
     ("intelligence", "Workforce Intelligence", "live", 6,
      "Workforce, recruitment, leave, performance and learning analytics with rule-based "
      "insights and optional cited AI briefings."),
-    ("reports", "Reports", "planned", 6, "Scheduled and exportable reports."),
+    ("reports", "Reports", "live", 6,
+     "Employee, headcount, leave, absence, training, vacancy and review reports as CSV or "
+     "Excel, run on demand or on a weekly or monthly schedule."),
 ]
 
 

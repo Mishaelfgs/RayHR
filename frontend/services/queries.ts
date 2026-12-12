@@ -4,6 +4,13 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  ReportDefinition,
+  ReportPreview,
+  ReportRecipient,
+  ReportRun,
+  ReportSchedule,
+  RunInput,
+  ScheduleInput,
   Analytics,
   Briefing,
   BriefingOverview,
@@ -1415,5 +1422,60 @@ export function useDeleteSso() {
   return useMutation({
     mutationFn: () => api.delete("/sso"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["sso"] }),
+  });
+}
+
+// --- Reports ------------------------------------------------------------------------------
+
+export const useReportCatalogue = (enabled = true) =>
+  useQuery({ queryKey: ["reports", "catalogue"], queryFn: () => api.get<ReportDefinition[]>("/reports/catalogue"), enabled });
+
+/** Runs the report without storing anything; returns the first rows and the total. */
+export const useReportPreview = () =>
+  useMutation({ mutationFn: (body: RunInput) => api.post<ReportPreview>("/reports/preview", body) });
+
+export function useRunReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RunInput) => api.post<ReportRun>("/reports/runs", body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["reports", "runs"] }),
+  });
+}
+
+export const useReportRuns = (filters: { report_key?: string; schedule_id?: string } = {}, enabled = true) =>
+  useQuery({
+    queryKey: ["reports", "runs", filters],
+    queryFn: () => api.get<ReportRun[]>("/reports/runs", { ...filters, limit: 100 }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+
+export const useReportRun = (id: string | null) =>
+  useQuery({ queryKey: ["reports", "runs", "one", id], queryFn: () => api.get<ReportRun>(`/reports/runs/${id}`), enabled: !!id, retry: false });
+
+export const useReportRecipients = (reportKey: string | null) =>
+  useQuery({
+    queryKey: ["reports", "recipients", reportKey],
+    queryFn: () => api.get<ReportRecipient[]>("/reports/recipients", { report_key: reportKey }),
+    enabled: !!reportKey,
+  });
+
+export const useReportSchedules = (enabled = true) =>
+  useQuery({ queryKey: ["reports", "schedules"], queryFn: () => api.get<ReportSchedule[]>("/reports/schedules"), enabled });
+
+export function useSaveSchedule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ScheduleInput & { id?: string }) =>
+      id ? api.put<ReportSchedule>(`/reports/schedules/${id}`, body) : api.post<ReportSchedule>("/reports/schedules", body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["reports", "schedules"] }),
+  });
+}
+
+export function useDeleteSchedule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/reports/schedules/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["reports", "schedules"] }),
   });
 }

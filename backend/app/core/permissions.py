@@ -35,6 +35,7 @@ PERMISSIONS: dict[str, str] = {
     "documents.manage": "Manage every employee's documents, company documents and letter templates",
     "audit.read": "View the audit trail and activity feed",
     "analytics.read": "View workforce analytics and the Command Centre",
+    "reports.run": "Run, download and schedule reports on data your other permissions show",
     "agents.use": "Issue instructions to RayHR agents",
     "agents.manage": "Configure agents and autonomy levels",
     "workflows.read": "View automation workflows and monitor their runs",
@@ -65,6 +66,7 @@ ROLE_TEMPLATES: dict[str, dict] = {
             "performance.participate", "performance.manage", "attendance.record",
             "attendance.read_all", "attendance.manage", "learning.participate",
             "learning.manage", "documents.access", "documents.manage", "workflows.read",
+            "reports.run",
         },
     },
     "line_manager": {

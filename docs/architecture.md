@@ -518,6 +518,50 @@ approval requests and decisions are all recorded.
   (`analytics.briefing`, without the text) and counts towards the person's AI daily
   limit.
 
+## Reports (Phase 6)
+- **Catalogue.** `app/services/report_catalogue.py` defines each report: its columns
+  and their types, the permission for its data, the periods it takes and a builder that
+  returns rows. Builders reuse the services behind the pages (the analytics workforce
+  query, the attendance absence report, learning compliance, the leave balance rules), so
+  a report and its page agree. A report needs `reports.run` and its data permission; one
+  a person can't run is missing from the catalogue and refused by the API. Reports carry
+  no more than the page they come from: the employee list has directory fields only, and
+  the vacancy and review reports have no candidate details, ratings or written feedback.
+  A report is capped at 100,000 rows.
+- **Periods.** Presets (this month, last month, the last 3 or 12 whole months, this year,
+  last year) are worked out from today in the organisation's time zone. Custom dates are
+  limited to three years, and some reports to fewer days (62 for unrecorded working
+  days). Schedules can't use custom dates.
+- **Files.** `app/services/exports.py` writes CSV (UTF-8 with a byte-order mark) and
+  Excel (OOXML written directly: inline strings, typed numbers, dates as serial numbers
+  with a date style, a frozen header and an autofilter). No cell is ever a formula. In
+  CSV, text starting with `=`, `+`, `-`, `@`, tab or carriage return gets an apostrophe
+  in front; in Excel it is an inline string, which Excel never evaluates. Characters XML
+  forbids are removed. The bytes are stored in `report_files` with their SHA-256, which
+  the audit entry also records.
+- **Runs and history.** `report_runs` keeps each run's parameters, period, row count,
+  outcome and who or which schedule started it. A run is visible to anyone who could run
+  that report. Downloads go through the API (`Content-Disposition: attachment`,
+  `Cache-Control: private, no-store`, a sandboxing CSP) and are audited
+  (`reports.downloaded`), as is generation (`reports.generated`). The daily
+  `report_retention` job deletes files after 30 days and marks their runs *expired*.
+- **Schedules.** A schedule is weekly (a weekday) or monthly (day 1 to 28) at an hour in
+  the organisation's time zone. `next_run_at` is computed with `zoneinfo`, so it keeps
+  local time across daylight-saving changes. Each worker tick leases due schedules with
+  `FOR UPDATE SKIP LOCKED` for 10 minutes. A unique `(schedule_id, scheduled_for)` makes
+  each slot produce at most one run, even if a worker dies mid-run and another picks it
+  up. A schedule missed while the worker was down runs once when it returns.
+- **Whose permissions.** A schedule runs as its owner, the person who last saved it, with
+  their permissions at run time. If the owner is deactivated or can no longer run the
+  report, the schedule pauses with the reason, the pause is audited and the owner is
+  told. Saving it again restarts it under the editor. Recipients must be able to run the
+  report themselves when the schedule is saved and again at each run; anyone who can't
+  is skipped and the skip is audited (`reports.recipients_skipped`).
+- **Delivery.** Recipients get an in-app notification and an email with a link to the
+  run in RayHR. Neither carries the file or any row of it; downloading needs a signed-in
+  person with the permissions above. A failed run is stored with a generic reason (or
+  the rule it broke) and the owner is told.
+
 ## Honesty about capabilities
 `GET /api/v1/system/capabilities` describes which modules are live and whether AI is
 configured. The frontend uses it to label unbuilt modules.
@@ -676,6 +720,6 @@ daily by a Compose service built on the official `postgres` image.
     manifests aren't written.
 
 ## Planned evolution
-- **Phase 6 (continued):** scheduled and exportable reports, policy versions that
-  replace one another on their effective date, and approximate vector indexes if
-  libraries grow past exact search.
+- **Phase 6 (continued):** policy versions that replace one another on their effective
+  date, approximate vector indexes if libraries grow past exact search, and reports
+  people define themselves from the same safe building blocks.
