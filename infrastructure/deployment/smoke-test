@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Checks a running RayHR deployment from the outside, through Caddy: run it after every
+# deploy or upgrade.
+#
+#   infrastructure/deployment/smoke-test https://hr.example.com
+#   infrastructure/deployment/smoke-test --insecure https://localhost   # local trial
+#
+# It only reads: health, security headers, that /metrics and the API's internals aren't
+# exposed, and that plain HTTP redirects to HTTPS. Exits non-zero if anything fails.
+set -euo pipefail
+
+insecure=()
+if [[ "${1:-}" == "--insecure" ]]; then insecure=(--insecure); shift; fi
+base="${1:?usage: smoke-test [--insecure] https://your-domain}"
+base="${base%/}"
+[[ "$base" == https://* ]] || { echo "the address must start with https://" >&2; exit 2; }
+
+failures=0
+check() {  # check <description> <command...>: passes when the command succeeds
+  local what="$1"; shift
+  if "$@"; then printf '  ok    %s\n' "$what"
+  else printf '  FAIL  %s\n' "$what"; failures=$((failures + 1)); fi
+}
+
+headers="" body="" status=""
+fetch() {  # fetch <path>: sets $status, $headers and $body
+  local out; out="$(mktemp)"
+  if headers="$(curl -sS "${insecure[@]}" --max-time 20 -D - -o "$out" "$base$1")"; then
+    status="$(printf '%s' "$headers" | awk 'toupper($1) ~ /^HTTP/ {code=$2} END {print code}')"
+    body="$(cat "$out")"
+  else
+    status=000 headers="" body=""
+  fi
+  rm -f "$out"
+}
+status_is() { [[ "$status" == "$1" ]]; }
+has_header() { printf '%s' "$headers" | grep -qi "^$1:${2:+.*$2}"; }
+lacks_header() { ! has_header "$@"; }
+body_has() { [[ "$body" == *"$1"* ]]; }
+body_lacks() { local p; for p; do [[ "$body" != *"$p"* ]] || return 1; done; }
+
+echo "Checking $base"
+
+fetch /api/v1/health/ready
+check "API is ready: database up, schema current (HTTP $status)" body_has '"ready"'
+check "API sends HSTS" has_header strict-transport-security
+check "API doesn't name its server software" lacks_header server
+
+fetch /api/v1/auth/me
+check "API refuses a request without a session (HTTP $status, expected 401)" status_is 401
+
+fetch /api/v1/docs
+check "API docs aren't published (HTTP $status)" body_lacks swagger openapi
+
+fetch /login
+check "Sign-in page loads (HTTP $status)" status_is 200
+for header in strict-transport-security content-security-policy x-content-type-options; do
+  check "Web app sends $header" has_header "$header"
+done
+check "Web app refuses to be framed" has_header x-frame-options DENY
+
+fetch /metrics
+check "Metrics aren't reachable from outside (HTTP $status)" body_lacks "# HELP" rayhr_http
+
+redirect="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' \
+  "http://${base#https://}/login" || true)"
+redirects_to_https() { [[ "$redirect" =~ ^30[178]\ https:// ]]; }
+check "Plain HTTP redirects to HTTPS ($redirect)" redirects_to_https
+
+if ((failures)); then
+  echo "Smoke test failed: $failures check(s)."
+  exit 1
+fi
+echo "Smoke test passed."

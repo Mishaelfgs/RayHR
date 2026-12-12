@@ -7,10 +7,10 @@ deterministic workflow automation and a supervised AI assistant. Automation is
 the execution foundation and the agents are the reasoning layer on top of it. People stay
 in control of every sensitive decision.
 
-> **Status: Phases 1–5 are complete, including the supervised AI assistant, screening
-> summaries and their evaluation suite. Phase 7 (production readiness) is in progress:
-> user administration, rate limiting, single sign-on, observability and backups are done,
-> and deployment is next. Phase 6 (knowledge) is planned.**
+> **Status: Phases 1–5 and 7 are complete: core HR, automation, the supervised AI
+> assistant with screening summaries and their evaluation suite, and production readiness
+> (user administration, rate limiting, single sign-on, observability, backups and a
+> production deployment). Phase 6 (knowledge) is planned.**
 > Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
 > never sample data. See [docs/roadmap.md](docs/roadmap.md).
 
@@ -25,6 +25,7 @@ in control of every sensitive decision.
 | Single sign-on (OpenID Connect): one provider per organisation, PKCE, verified email in an allowed domain, accounts bound to the provider's identity, optional automatic accounts and an optional requirement with administrators kept on passwords | ✅ tested against a mock provider and in a browser against a local one; needs your provider's client details |
 | Observability: Prometheus metrics (requests by route, sign-ins, rate limits, AI runs, queued work, live workers) with alert rules, worker heartbeats, liveness and readiness probes, optional OpenTelemetry tracing, JSON logs with request and trace ids | ✅ tested; tracing checked against a local OTLP receiver |
 | Backups: daily encrypted (age) and checksummed dumps with a manifest, retention, an optional off-site copy, weekly restore checks into a scratch database, and alerts when backups stop, fail or go unchecked | ✅ tested: made, restored and checked in CI, with tenant isolation intact after restore |
+| Production deployment: a Compose stack behind Caddy (automatic HTTPS), API replicas, a one-off migration job that is safe to roll back, locked-down containers, published images, an operator command line (preflight, first organisation, recovery links) and a smoke test | ✅ built and run in CI on every change: preflight, smoke test, invitation and sign-in through Caddy, metrics from every replica, backup and restore check |
 | RBAC: permission catalogue, per-organisation roles, enforced in the backend | ✅ tested |
 | User and role administration: invite by single-use link, roles and employee link, deactivation that ends sessions, reset links, custom roles, change your own password; no privilege escalation or self lock-out | ✅ tested |
 | Approval gates: risk levels, separation of duties, a stricter permission for high-risk items, mandatory rejection reason, notifications | ✅ tested |
@@ -67,8 +68,9 @@ frontend/           Next.js 16 (App Router) + TypeScript + Tailwind v4 + shadcn/
   features/         feature modules (command-centre, people, settings, …)
   services/         TanStack Query hooks over the API client
 infrastructure/     Dockerfiles, Postgres init script (non-superuser app role),
+                    deployment/ (production stack, Caddyfile, smoke test),
                     backup/ (rayhr-backup and its image), observability/ (Prometheus, alerts)
-docs/               architecture, roadmap, changelog
+docs/               architecture, deployment runbook, roadmap, changelog
 ```
 
 ## Getting started
@@ -176,6 +178,27 @@ cases pass (`--min-pass`). On GitHub, run *Actions → AI evaluation* by hand af
 the repository secret `GEMINI_API_KEY` (free, from aistudio.google.com) or
 `OPENAI_API_KEY` and picking the provider; it uses a throwaway database and attaches the
 report.
+
+## Deploying
+[docs/deployment.md](docs/deployment.md) is the runbook: first deployment, upgrades,
+rollback, restoring and a security checklist. In short:
+```bash
+cd infrastructure/deployment && cp .env.example .env    # fill it in
+```
+```bash
+docker compose pull && docker compose up -d
+```
+```bash
+docker compose run --rm --no-deps backend python -m app.manage check
+```
+```bash
+docker compose run --rm --no-deps backend python -m app.manage create-organisation \
+  --name "Acme Ltd" --slug acme --admin-email ada@acme.example --admin-name "Ada Lovelace"
+```
+The last command prints a one-time link for the first administrator to choose a
+password. `python -m app.manage issue-link --email …` gives a locked-out account a fresh
+one. `infrastructure/deployment/smoke-test https://your-domain` checks the result from
+outside.
 
 ## Monitoring
 - **Logs:** JSON on stdout, one line per request with its request id (also in the
@@ -320,10 +343,11 @@ services and keys that are **not needed yet**:
 | `RAYHR_METRICS_TOKEN` | Production, to scrape metrics | A long random string. `/metrics` on the API port answers only `Authorization: Bearer <token>`; without a token it's off in production (open in development). |
 | An OTLP collector (`RAYHR_OTEL_ENDPOINT`) | Optional | Base URL of an OpenTelemetry collector over OTLP/HTTP, such as `http://otel-collector:4318`, for tracing. `RAYHR_OTEL_SAMPLE_RATIO` (0–1) samples a share of traces. Standard `OTEL_EXPORTER_OTLP_HEADERS` work for collectors that need a key. |
 | Temporal | Optional, later | Workflows run on a Postgres-backed engine (leases, outbox, retries); Temporal is an option if they outgrow it. |
-| Object storage (S3-compatible) | Phase 7 | Document files are stored in Postgres under RLS until then. |
+| Object storage (S3-compatible) | Later | Document files are stored in Postgres under RLS, and are in every backup. |
 | pgvector | Phase 6 | Already enabled in the Docker image. |
 
 ## Further reading
 - [Architecture & security model](docs/architecture.md)
+- [Deployment runbook](docs/deployment.md)
 - [Roadmap](docs/roadmap.md)
 - [Changelog](docs/CHANGELOG.md)

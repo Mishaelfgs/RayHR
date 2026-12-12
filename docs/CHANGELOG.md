@@ -2,6 +2,63 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.20.0] - 2026-12-12 - Phase 7 (part 6): deployment
+
+Phase 7 (production readiness) is complete.
+
+### Added
+- **Production stack** (`infrastructure/deployment/`) for one server with Docker Compose.
+  - Caddy in front, the only published service: automatic HTTPS and HTTP→HTTPS
+    redirects. It sends `/api/*` to the API and the rest to the web app, and limits
+    request sizes.
+  - The API runs as two replicas by default (`RAYHR_API_REPLICAS`), with one worker,
+    Postgres 16 with pgvector, Redis and daily encrypted backups.
+  - A Prometheus profile scrapes every replica and evaluates the alert rules.
+  - Containers run unprivileged with no capabilities and read-only filesystems. The
+    database and Redis sit on a network with no internet access. Logs rotate.
+- **Operator command line:** `python -m app.manage …` in the backend image.
+  - `check`: a preflight. It lists every unsafe production setting at once and checks
+    the database, migrations, that row-level security applies to the database role,
+    Redis, the secrets key and the AI settings.
+  - `migrate`: upgrades the schema. A schema that a newer release already migrated is
+    left alone, so rolling back a release works.
+  - `create-organisation`: creates an organisation with its roles and invites its first
+    administrator with a one-time link. A new deployment had no other way to get its
+    first account.
+  - `issue-link`: a fresh invitation or password reset link for a locked-out account.
+  - Changes are recorded in the audit trail as "RayHR operator (command line)".
+- **`smoke-test`:** checks a deployment from outside. It covers health, HTTPS and its
+  redirect, security headers, sessions required, and that metrics and API docs aren't
+  exposed.
+- **Release workflow:** a `vX.Y.Z` tag publishes `rayhr-backend`, `rayhr-frontend` and
+  `rayhr-backup` to GitHub Container Registry, with provenance and an SBOM. It first
+  checks that the tag matches the code's version.
+- **CI** validates the Caddyfile and the production Prometheus config, builds the three
+  images and runs the production stack behind Caddy on every change. Each run covers:
+  - the preflight and the smoke test
+  - an organisation created from the command line, with its invitation accepted and a
+    sign-in through Caddy
+  - a check that the API records the client's address, not Caddy's
+  - a check that Prometheus scrapes both replicas
+  - a backup and a restore check
+- **[Deployment runbook](deployment.md):** first deployment, running it, upgrades,
+  rollback, disaster recovery, a security checklist and troubleshooting.
+
+### Changed
+- Version 0.20.0 for the backend, frontend and API. A test keeps them in step.
+- Migrations hold a PostgreSQL advisory lock, so runs started at the same time take
+  turns instead of colliding.
+- `Settings.production_problems()` lists every unsafe production setting.
+  `validate_for_production()` still refuses to start, now naming them all.
+
+### Security
+- `.dockerignore` keeps `.env` files, virtualenvs and `node_modules` out of images built
+  from a working copy.
+- Behind Caddy, the API gets exactly one client address, which Caddy resolved itself.
+  A client can't spoof the address used for sign-in limits and the audit trail.
+- The preflight fails in production if the database role is a superuser or has
+  `BYPASSRLS`, which would switch off tenant isolation.
+
 ## [0.19.0] - 2026-12-11 - Phase 7 (part 5): backups
 
 ### Added

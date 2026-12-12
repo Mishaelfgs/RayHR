@@ -8,7 +8,7 @@
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | Planned |
-| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | In progress: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability and backups done |
+| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | ✅ Done: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability, backups and a production deployment |
 
 ## Phase 3 progress
 - ✅ **People Management:** create and edit with change history, emergency contacts,
@@ -30,7 +30,7 @@
 - ✅ **Documents:** employee records and company documents with visibility levels,
   checked uploads, audited downloads, read acknowledgements and expiry tracking, plus
   letter templates that generate PDFs. Versioning, e-signature, approval-gated issuing
-  and object storage (Phase 7) are later work; document ingestion for AI is Phase 6.
+  and object storage are later work; document ingestion for AI is Phase 6.
 
 Future-dated terminations, leave accrual and carry-over, deferred from Phase 3, were
 delivered in Phase 4 as scheduled HR jobs.
@@ -86,5 +86,11 @@ delivered in Phase 4 as scheduled HR jobs.
 - ✅ **Backups:** daily `pg_dump` archives encrypted with age to public keys, with
   checksums, manifests, retention and an optional off-site copy; weekly restore checks
   into a scratch database; runs recorded for metrics and alerts.
-- Next: deployment. Point-in-time recovery comes from the database host or WAL archiving;
-  restoring a single organisation is later work.
+- ✅ **Deployment:** a production Compose stack behind Caddy with automatic HTTPS, API
+  replicas and locked-down containers; a migration job that waits its turn and is safe to
+  roll back; images published on version tags; an operator command line (preflight,
+  first organisation, recovery links); a runbook and a smoke test. CI runs the whole
+  stack on every change.
+- Later: point-in-time recovery (from the database host or WAL archiving), restoring a
+  single organisation, object storage for documents, Kubernetes manifests, and
+  zero-downtime upgrades across several servers.

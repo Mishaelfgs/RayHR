@@ -1,0 +1,16 @@
+# Images are built with the repository root as context. Keep local state out of them:
+# secrets above all, and anything the Dockerfiles install for themselves.
+**/.env
+**/.env.*
+.git
+**/.venv
+**/node_modules
+**/.next
+**/__pycache__
+**/*.py[co]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/coverage
+**/.coverage
+docs

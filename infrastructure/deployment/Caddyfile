@@ -1,0 +1,56 @@
+# TLS and routing for RayHR (compose.yml). Caddy gets a certificate for RAYHR_DOMAIN
+# from Let's Encrypt on first start (DNS must already point here, with ports 80 and 443
+# open), renews it, and redirects plain HTTP to HTTPS.
+{
+	# Uncomment to get notices from the certificate authority about your certificates.
+	# email ops@example.com
+
+	# Only for a local trial with RAYHR_DOMAIN=localhost, where Caddy signs its own
+	# certificate: don't try to add that authority to the container's trust store.
+	skip_install_trust
+
+	# Behind a load balancer or CDN, trust the client address it forwards, e.g.
+	# servers {
+	#	trusted_proxies static 203.0.113.0/24
+	#	trusted_proxies_strict
+	# }
+}
+
+{$RAYHR_DOMAIN} {
+	encode zstd gzip
+	header -Server
+
+	# The API, across every replica. /metrics is never routed: Prometheus scrapes the
+	# API containers directly.
+	handle /api/* {
+		request_body {
+			max_size 12MB # 10 MB uploads plus form overhead
+		}
+		reverse_proxy {
+			dynamic a backend 8000 {
+				refresh 10s
+			}
+			# Exactly one address: the client as Caddy sees it, never a value the
+			# client sent. The API records it for sign-in limits and the audit trail.
+			header_up X-Forwarded-For {client_ip}
+			lb_policy round_robin
+			lb_try_duration 10s
+			fail_duration 30s
+		}
+	}
+
+	# The web app.
+	handle {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy frontend:3000
+	}
+
+	# Access logs to the container log. Cookies and Authorization headers are redacted;
+	# password links keep their token after the #, which browsers never send.
+	log {
+		output stdout
+		format json
+	}
+}
