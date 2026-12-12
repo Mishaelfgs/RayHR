@@ -1387,3 +1387,111 @@ export interface BriefingOverview {
   reason: string | null;
   briefings: Briefing[];
 }
+
+// --- Reports -------------------------------------------------------------------------------
+
+export type ReportFormat = "csv" | "xlsx";
+export type ReportFrequency = "weekly" | "monthly";
+export type ReportRunStatus = "succeeded" | "failed" | "expired";
+
+export interface ReportColumn { key: string; label: string; kind: "text" | "integer" | "number" | "date" }
+export interface PeriodOption { key: string; label: string }
+
+export interface ReportDefinition {
+  key: string;
+  name: string;
+  description: string;
+  permission: string;
+  columns: ReportColumn[];
+  /** null: the report is as of today and takes no period. */
+  default_period: string | null;
+  periods: PeriodOption[];
+  max_days: number | null;
+  department: boolean;
+  former: boolean;
+  notes: string[];
+}
+
+export interface ReportParams {
+  period?: string | null;
+  start?: string | null;
+  end?: string | null;
+  department_id?: string | null;
+  include_former?: boolean;
+}
+
+export interface RunInput { report_key: string; format: ReportFormat; params: ReportParams }
+
+export type ReportCell = string | number | null;
+
+export interface ReportPreview {
+  title: string;
+  columns: ReportColumn[];
+  rows: ReportCell[][];
+  total_rows: number;
+  period_start: string | null;
+  period_end: string | null;
+  as_of: string;
+}
+
+export interface NamedRef { id: string; name: string }
+
+export interface ReportRun {
+  id: string;
+  report_key: string;
+  report_name: string;
+  title: string;
+  params: ReportParams;
+  period_start: string | null;
+  period_end: string | null;
+  format: ReportFormat;
+  status: ReportRunStatus;
+  row_count: number;
+  filename: string | null;
+  size_bytes: number;
+  error: string | null;
+  requested_by: NamedRef | null;
+  /** The schedule's id and name when the run was scheduled. */
+  schedule: NamedRef | null;
+  delivered_to: string[];
+  created_at: string;
+  expires_at: string | null;
+  can_download: boolean;
+}
+
+export interface ReportRecipient { id: string; name: string; email: string }
+
+export interface ScheduleInput {
+  name: string;
+  report_key: string;
+  format: ReportFormat;
+  params: ReportParams;
+  frequency: ReportFrequency;
+  weekday: number | null;
+  day_of_month: number | null;
+  hour: number;
+  recipient_user_ids: string[];
+  is_active: boolean;
+}
+
+export interface ReportSchedule {
+  id: string;
+  name: string;
+  report_key: string;
+  report_name: string;
+  format: ReportFormat;
+  params: ReportParams;
+  frequency: ReportFrequency;
+  weekday: number | null;
+  day_of_month: number | null;
+  hour: number;
+  timezone: string;
+  recipients: ReportRecipient[];
+  owner: NamedRef | null;
+  is_active: boolean;
+  paused_reason: string | null;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_run: ReportRun | null;
+  created_at: string;
+}

@@ -7,14 +7,14 @@ deterministic workflow automation and a supervised AI assistant. Automation is
 the execution foundation and the agents are the reasoning layer on top of it. People stay
 in control of every sensitive decision.
 
-> **Status: Phases 1–5 and 7 are complete: core HR, automation, the supervised AI
-> assistant with screening summaries and their evaluation suite, and production readiness
-> (user administration, rate limiting, single sign-on, observability, backups and a
-> production deployment). Phase 6 is mostly built: the policy library with cited policy
-> answers, and workforce analytics with traceable insights. Scheduled and exportable
-> reports are next.**
-> Modules that aren't built yet are labelled *Soon* in the UI and show their planned scope,
-> never sample data. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: all seven phases are complete: core HR, automation, the supervised AI
+> assistant with screening summaries and their evaluation suite, knowledge and
+> intelligence (the policy library with cited answers, workforce analytics with traceable
+> insights, and scheduled and exportable reports), and production readiness (user
+> administration, rate limiting, single sign-on, observability, backups and a production
+> deployment).**
+> Features still to come are marked as planned in the table below and in
+> [docs/roadmap.md](docs/roadmap.md); the app never shows sample data in their place.
 
 ## What works today
 
@@ -34,6 +34,7 @@ in control of every sensitive decision.
 | Append-only audit trail (UPDATE, DELETE and TRUNCATE blocked by a database trigger) | ✅ tested |
 | Command Centre: KPIs, 12-month headcount trend, hires and exits, department mix, upcoming events, approval centre, activity feed | ✅ live queries |
 | Workforce Intelligence: workforce, recruitment, leave, performance and learning analytics over 3 to 24 months, by department, against the previous period; groups under 5 people withheld; insights from fixed rules that show the figures behind them; optional AI briefings that cite those figures, with guardrails against unlisted numbers and decisions about people | ✅ tested; briefings need an AI provider key, the analytics don't |
+| Reports: employee list, headcount and turnover, leave taken, leave balances, unrecorded working days, mandatory training gaps, open vacancies and review progress as CSV or Excel; each only for people who can already see its data; preview, 30-day history with audited downloads; weekly or monthly schedules that send a link, never the data; no formulas in any file | ✅ tested |
 | AI assistant (OpenAI Agents SDK): an orchestrator that hands over to People, Time off, Learning, Performance, Recruitment and Policies specialists; read tools and prepared changes (request or cancel leave, enrol in a course) that run only through RayHR's services as the person asking; four autonomy levels by organisation and role; an output guardrail; run history with every tool call; oversight for admins without the conversation text; daily limits. Screening summaries for applications: evidence against each requirement, sent without the candidate's name or contacts, with guardrails against any recommendation, score or protected characteristic | ✅ tested against a scripted model; needs an AI provider key (`RAYHR_AI_API_KEY`: OpenAI, or Gemini's free tier) to answer, and says so plainly without it |
 | People directory (search, filter, sort, paginate), employee profile with sensitive-field protection | ✅ |
 | Employee create/edit with field-level change history, emergency contacts, direct reports, departments and positions management | ✅ tested |

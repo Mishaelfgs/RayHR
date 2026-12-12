@@ -2,6 +2,74 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.23.0] - 2026-12-12 - Phase 6 (part 3): reports
+
+Phase 6 is complete: the policy library, workforce analytics with traceable insights, and
+now scheduled and exportable reports. Every module in the navigation is live.
+
+### Added
+- **Reports** (Intelligence › Reports) replaces the planned page. Eight standard reports,
+  each listed only for people who hold the permission for its data:
+  - **Employee list** (`employees.read`): directory fields only, with no date of birth or
+    personal contact details; optionally with people who have left.
+  - **Headcount and turnover by month** (`analytics.read`): month-end headcount, hires and
+    exits by department, with an organisation total for each month. The same figures as
+    Workforce Intelligence.
+  - **Leave taken** (`leave.read_all`): approved leave overlapping the period, with the
+    working days that fall inside it.
+  - **Leave balances** (`leave.read_all`): entitlement, accrued to date, adjustments,
+    taken, pending and available for each person and leave type, worked out the same
+    way as the leave page.
+  - **Unrecorded working days** (`attendance.read_all`): up to 62 days at a time.
+  - **Mandatory training gaps** (`learning.manage`).
+  - **Open vacancies** (`recruitment.manage`): applications at each stage, with no
+    candidate details.
+  - **Review progress** (`performance.manage`): stages reached, with no ratings or
+    written feedback.
+- **Run on demand.** Choose a period (this month, last month, the last 3 or 12 months,
+  this year, last year or your own dates, up to 3 years), a department where it applies,
+  and CSV or Excel. Preview the first 50 rows without keeping anything, then run it to
+  download the file.
+- **Report history.** Each file is kept for 30 days, then deleted by a daily job that
+  leaves the record behind. Anyone who could run a report can see and download its runs.
+  Generation and every download are recorded in the audit trail.
+- **Schedules.** A report can run every week or every month (days 1 to 28) at an hour in
+  the organisation's time zone, with a period that moves with it, such as last month.
+  - Recipients get a notification and an email with a link to the file in RayHR, never
+    the file or its data.
+  - Only people who could run the report themselves can be recipients. Anyone who has
+    since lost access is skipped, and the skip is audited.
+  - A schedule runs with the permissions of whoever last saved it. If that person is
+    deactivated or can no longer run the report, the schedule pauses and tells them.
+    Saving it again restarts it with the new editor as owner.
+  - Each slot runs once, even if two workers pick it up. A run missed while the worker
+    was down happens once when it is back.
+  - A failed run is recorded with its reason and the owner is told.
+- **Safe files.** CSV files have a byte-order mark for Excel. Excel files are written
+  directly, with typed numbers and dates, a frozen header row and filters. Neither format
+  ever contains a formula: text that starts with `=`, `+`, `-` or `@` is written as text
+  (CSV prefixes it with an apostrophe). Downloads are served as attachments, with
+  `Cache-Control: no-store`.
+- New permission `reports.run` for the Org Admin, HR Manager and HR Officer roles.
+- `GET /api/v1/reports/catalogue`, `POST /api/v1/reports/preview`,
+  `POST|GET /api/v1/reports/runs`, `GET /api/v1/reports/runs/{id}`,
+  `GET /api/v1/reports/runs/{id}/download`, `GET /api/v1/reports/recipients` and
+  `GET|POST|PUT|DELETE /api/v1/reports/schedules`.
+- Metric `rayhr_report_runs_total`, by how a run started and its outcome.
+
+### Changed
+- The capabilities endpoint and navigation describe Reports as live. The planned-module
+  placeholder page is removed because no module uses it any more.
+- PDF export, in the earlier planned scope, is not included: CSV and Excel cover the
+  standard reports, and the analytics page covers summaries.
+
+### Upgrading
+- Migration `0019` adds `report_schedules`, `report_runs` and `report_files`, under
+  row-level security, and grants `reports.run` to the Org Admin, HR Manager and HR
+  Officer system roles. Custom roles need it added by an administrator.
+- The automation worker now runs due report schedules. Start it as before.
+- Version 0.23.0.
+
 ## [0.22.0] - 2026-12-12 - Phase 6 (part 2): workforce analytics
 
 Phase 6 now has its policy library and its analytics with traceable insights. Scheduled

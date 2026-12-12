@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlannedModule } from "@/features/modules/planned-module";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ReportsPage } from "@/features/reports/reports-page";
 
 export const metadata: Metadata = { title: "Reports" };
 
 export default function Page() {
   return (
-    <PlannedModule
-      href="/reports"
-      scope={["Standard workforce reports", "Scheduled report delivery", "Export to CSV and PDF", "Executive summaries"]}
-    />
+    <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
+      <ReportsPage />
+    </Suspense>
   );
 }

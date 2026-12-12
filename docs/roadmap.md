@@ -7,7 +7,7 @@
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
-| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights | In progress: the policy library (ingestion, hybrid search, cited assistant answers) and workforce analytics with traceable insights are done; scheduled and exportable reports are next |
+| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights, reports | ✅ Done: the policy library (ingestion, hybrid search, cited assistant answers), workforce analytics with traceable insights, and scheduled and exportable reports |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | ✅ Done: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability, backups and a production deployment |
 
 ## Phase 3 progress
@@ -87,9 +87,15 @@ delivered in Phase 4 as scheduled HR jobs.
   the figures behind them and how they were worked out. An optional AI briefing
   summarises them, citing each figure; guardrails withhold one that cites or states a
   figure it wasn't given, or recommends dismissal, discipline or a pay cut.
-- Next: scheduled and exportable reports; versions of a policy that replace one another
-  on their effective date; OCR for scanned documents if it can be done without sending
-  files to a third party by default.
+- ✅ **Reports:** eight standard reports (employees, headcount and turnover, leave taken,
+  leave balances, unrecorded working days, mandatory training gaps, open vacancies,
+  review progress) as CSV or Excel, each limited to people who can already see its data.
+  Preview before running; files kept for 30 days with every download audited; weekly or
+  monthly schedules that run with their owner's permissions and send recipients a link,
+  never the data. Files never contain formulas.
+- Next: versions of a policy that replace one another on their effective date; OCR for
+  scanned documents if it can be done without sending files to a third party by
+  default; reports people define themselves from the same safe building blocks.
 
 ## Phase 7 detail
 
