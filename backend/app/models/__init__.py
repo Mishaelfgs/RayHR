@@ -36,6 +36,7 @@ from app.models.identity import (
 from app.models.learning import Course, CourseAssignment
 from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, PublicHoliday
 from app.models.notification import EmailMessage, Notification
+from app.models.operations import BackupRun
 from app.models.organisation import Organisation
 from app.models.people import Department, EmergencyContact, Employee, EmployeeEvent, Position
 from app.models.performance import (
@@ -54,6 +55,7 @@ from app.models.recruitment import (
 )
 
 __all__ = [
+    "BackupRun",
     "AccountToken",
     "AgentAction",
     "AgentConversation",

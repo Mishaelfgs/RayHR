@@ -33,6 +33,20 @@ jobs:
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE ROLE rayhr LOGIN PASSWORD 'rayhr' NOSUPERUSER NOBYPASSRLS;"
           PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_test OWNER rayhr;"
+          # Scratch database the backup tests restore into.
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE rayhr_restore_test OWNER rayhr;"
+      - name: Install backup tools
+        run: |
+          # The client tools must match the server (PostgreSQL 16): the runner's newer
+          # pg_dump writes archives 16's pg_restore can't read, and its pg_restore sends
+          # settings a 16 server rejects.
+          # Ubuntu's own archive has only its newest PostgreSQL; the PostgreSQL project's
+          # repository (apt.postgresql.org) has every supported version.
+          sudo apt-get update -q && sudo apt-get install -y -q age postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-16
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version && age --version && jq --version
       - run: uv sync --frozen
       - run: uv run ruff check app tests migrations
       - name: Audit dependencies for known vulnerabilities
@@ -43,6 +57,40 @@ jobs:
           # Rate limits run on Redis, as in production.
           RAYHR_REDIS_URL: redis://localhost:6379/0
           RAYHR_TEST_REDIS_URL: redis://localhost:6379/1
+          # Backups are made, encrypted, restored and checked for real.
+          RAYHR_TEST_RESTORE_DATABASE_URL: postgresql+psycopg://rayhr:rayhr@localhost:5432/rayhr_restore_test
+      - name: Back up and restore-check the test database with the backup image
+        working-directory: .
+        run: |
+          docker build -q -f infrastructure/backup/Dockerfile -t rayhr-backup:ci .
+          age-keygen -o "$RUNNER_TEMP/backup-key.txt" 2>/dev/null
+          chmod 644 "$RUNNER_TEMP/backup-key.txt"  # a throwaway key, readable by the image's user
+          mkdir -m 777 "$RUNNER_TEMP/backups"
+          run() {
+            docker run --rm --network host -v "$RUNNER_TEMP/backups:/backups" \
+              -v "$RUNNER_TEMP/backup-key.txt:/run/secrets/key:ro" \
+              -e RAYHR_BACKUP_DATABASE_URL=postgresql://rayhr:rayhr@localhost:5432/rayhr_test \
+              -e RAYHR_BACKUP_AGE_RECIPIENTS="$(age-keygen -y "$RUNNER_TEMP/backup-key.txt")" \
+              -e RAYHR_BACKUP_AGE_IDENTITY_FILE=/run/secrets/key rayhr-backup:ci "$@"
+          }
+          run create
+          run verify latest postgresql://rayhr:rayhr@localhost:5432/rayhr_restore_test
+          run list
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint shell scripts
+        run: shellcheck infrastructure/backup/rayhr-backup infrastructure/docker/postgres/*.sh
+      - name: Check the Prometheus config and test the alert rules
+        run: |
+          promtool() {
+            docker run --rm -v "$PWD/infrastructure/observability:/etc/prometheus:ro" \
+              --entrypoint promtool prom/prometheus:v3.5.0 "$@"
+          }
+          promtool check config /etc/prometheus/prometheus.yml
+          promtool test rules /etc/prometheus/alerts.test.yml
 
   frontend:
     runs-on: ubuntu-latest

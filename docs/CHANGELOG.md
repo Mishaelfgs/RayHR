@@ -2,6 +2,49 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.19.0] - 2026-12-11 - Phase 7 (part 5): backups
+
+### Added
+- **`rayhr-backup`** (`infrastructure/backup/`): encrypted, checksummed PostgreSQL
+  backups with restore checks.
+  - `create` streams a `pg_dump` archive into age, encrypted to public keys from
+    `RAYHR_BACKUP_AGE_RECIPIENTS`. It writes a SHA-256 file and a JSON manifest (schema
+    revision, rows per table, row-security summary, recipients), runs an optional upload
+    command and applies retention (14 days, at least the newest 3). It refuses a
+    `pg_dump` newer than the server, whose archives the server's own `pg_restore` couldn't
+    read.
+  - `verify FILE|latest [URL]` checks the checksum and archive. With a scratch database,
+    it restores into it, compares the copy with the manifest (schema revision,
+    forced-RLS tables, policies, audit triggers, no table emptied), then empties the
+    scratch database.
+  - `restore FILE URL --yes [--clean]`, `list` and `prune`.
+  - `schedule` backs up daily at `RAYHR_BACKUP_AT` (UTC) and runs a restore check on
+    `RAYHR_BACKUP_VERIFY_DAYS` (Sundays by default).
+- **Backup image and Compose service:** `docker compose --profile backup up -d backup`,
+  with backups in the `rayhr-backups` volume. New Docker installs also get a
+  `rayhr_restore_check` scratch database.
+- **Monitoring:**
+  - Every backup and check is recorded in `backup_runs` (migration `0016`).
+  - New metrics: `rayhr_backup_last_success_timestamp_seconds`,
+    `rayhr_backup_last_size_bytes`, `rayhr_backup_last_verified_timestamp_seconds` and
+    `rayhr_backups_failed_last_day`.
+  - New alerts: no backup for 26 hours, a failed backup or check, and no restore check
+    for 8 days.
+- **CI:**
+  - Backups are made, encrypted, restored and checked by the test suite, and again with
+    the built image. A test checks that tenant isolation holds after a restore.
+  - The alert rules now have unit tests, run with `promtool`, and the shell scripts are
+    linted.
+
+### Security
+- Backups refuse to run without encryption keys (they hold personal data), are readable
+  only by their owner, and are never written to disk unencrypted. The backup host needs
+  only public keys.
+- Restores run as the application role and keep row-level security, the tenant policies
+  and the audit trail's protections.
+- Database passwords reach PostgreSQL's tools through `PGPASSWORD`, never on a command
+  line that other local users could read.
+
 ## [0.18.0] - 2026-12-11 - Phase 7 (part 4): observability
 
 ### Added

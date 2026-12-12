@@ -101,3 +101,36 @@ groups:
         annotations:
           summary: "Many single sign-on attempts were refused in the last 30 minutes"
           description: "Settings › Single sign-on shows the last refusal's reason."
+
+  - name: rayhr-backups
+    # Recorded by rayhr-backup in the database; every API instance reports the same
+    # values, hence max().
+    rules:
+      - alert: RayHRBackupMissing
+        # Daily backups, with a couple of hours' slack. Also fires if none has ever run.
+        expr: time() - max(rayhr_backup_last_success_timestamp_seconds) > 26 * 3600
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "No database backup has succeeded for more than 26 hours"
+          description: >-
+            Check the backup service's log (docker compose logs backup) and the
+            backup_runs table. Without a recent backup, losing the database loses HR records.
+
+      - alert: RayHRBackupFailed
+        expr: max(rayhr_backups_failed_last_day) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "A backup or restore check failed in the last 24 hours"
+          description: "The backup_runs table holds each run's error."
+
+      - alert: RayHRBackupNotVerified
+        # An untested backup may not restore. Restore checks run weekly by default.
+        expr: time() - max(rayhr_backup_last_verified_timestamp_seconds) > 8 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "No backup has been restored and checked for more than 8 days"
+          description: >-
+            Set RAYHR_BACKUP_VERIFY_URL on the backup service, or run
+            `rayhr-backup verify latest <scratch database>` where the private key is kept.

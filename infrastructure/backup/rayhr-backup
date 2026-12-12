@@ -1,0 +1,473 @@
+#!/usr/bin/env bash
+# rayhr-backup: encrypted, checksummed PostgreSQL backups for RayHR, with restore checks.
+#
+#   rayhr-backup create              dump, encrypt, checksum, record, upload, prune
+#   rayhr-backup verify FILE|latest [URL]
+#                                    check the checksum and the archive; with URL (an
+#                                    empty scratch database, default RAYHR_BACKUP_VERIFY_URL)
+#                                    restore into it, compare it with the manifest, empty it
+#   rayhr-backup restore FILE URL --yes [--clean]
+#                                    restore into URL (refuses a non-empty database
+#                                    unless --clean)
+#   rayhr-backup list                backups in RAYHR_BACKUP_DIR, newest first
+#   rayhr-backup prune               apply the retention policy
+#   rayhr-backup schedule            `create` daily at RAYHR_BACKUP_AT (UTC), then
+#                                    `verify latest` on RAYHR_BACKUP_VERIFY_DAYS
+#
+# Settings (environment):
+#   RAYHR_BACKUP_DATABASE_URL   database to back up (falls back to RAYHR_DATABASE_URL)
+#   RAYHR_BACKUP_DIR            where backups are written (default /backups)
+#   RAYHR_BACKUP_AGE_RECIPIENTS age public keys (age1...), space or comma separated, or
+#   RAYHR_BACKUP_AGE_RECIPIENTS_FILE  a file of them. Backups are encrypted to these;
+#                               the matching private key isn't needed to make backups.
+#   RAYHR_BACKUP_AGE_IDENTITY_FILE    private key, needed only to verify or restore
+#   RAYHR_BACKUP_KEEP_DAYS      delete backups older than this (default 14)...
+#   RAYHR_BACKUP_KEEP_MIN       ...but always keep this many newest (default 3)
+#   RAYHR_BACKUP_UPLOAD_CMD     optional: shell command run with the backup, checksum and
+#                               manifest paths as $1 $2 $3, e.g.
+#                               for f; do aws s3 cp "$f" s3://bucket/rayhr/; done
+#   RAYHR_BACKUP_AT             time of day for `schedule`, HH:MM UTC (default 02:30)
+#   RAYHR_BACKUP_VERIFY_URL     scratch database for restore checks: empty, and never the
+#                               live database. Restore checks need the private key.
+#   RAYHR_BACKUP_VERIFY_DAYS    ISO weekdays on which `schedule` runs a restore check:
+#                               7 = Sundays (default), 1234567 = daily, empty = never
+#   RAYHR_BACKUP_ALLOW_UNENCRYPTED=1  development only: write unencrypted dumps
+#   A database URL given as an argument may leave out its password, which is then read
+#   from PGPASSWORD or ~/.pgpass (arguments are visible to other local users).
+#
+# The application role is not a superuser and tenant tables FORCE row-level security,
+# so a plain pg_dump fails. RayHR's policies let trusted system code read every row
+# when app.rls_bypass is on, so the dump runs with --enable-row-security and that
+# setting. Restores load data before row security is switched back on, so they also
+# work as the application role.
+
+set -Eeuo pipefail
+umask 077
+
+DIR="${RAYHR_BACKUP_DIR:-/backups}"
+KEEP_DAYS="${RAYHR_BACKUP_KEEP_DAYS:-14}"
+KEEP_MIN="${RAYHR_BACKUP_KEEP_MIN:-3}"
+export PGOPTIONS="${PGOPTIONS:-} -c app.rls_bypass=on"
+export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-10}"
+HOST="${HOSTNAME:-$(uname -n)}"
+CLEANUP=()     # temporary files, removed on exit
+RUN_URL=""     # where the current run is recorded...
+RUN_ID=""      # ...and its id, until it is finished
+SCRATCH=""     # scratch database this process restored into, emptied on exit
+LAST_ERROR=""
+
+log() { printf '{"ts":"%s","level":"%s","logger":"rayhr.backup","msg":"%s"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(printf '%s' "$2" | tr '"\n' "' ")" >&2; }
+die() { LAST_ERROR="$1"; log ERROR "$1"; exit 1; }
+need() { command -v "$1" >/dev/null || die "$1 is not installed"; }
+
+on_exit() {
+  local status=$?
+  trap - ERR
+  if [[ -n "$SCRATCH" ]]; then
+    if empty_scratch "$SCRATCH"; then log INFO "scratch database emptied"
+    else log WARNING "couldn't empty the scratch database; drop and recreate it"; fi
+  fi
+  finish_run failed "" "" "" "${LAST_ERROR:-stopped with status $status}"
+  rm -f "${CLEANUP[@]}"
+  local -a jobs_left=()
+  mapfile -t jobs_left < <(jobs -pr)
+  ((${#jobs_left[@]} == 0)) || kill "${jobs_left[@]}" 2>/dev/null || true
+}
+on_signal() {
+  [[ -z "$RUN_ID$SCRATCH" ]] || die "stopped by a signal before finishing"
+  log INFO "stopped"
+  exit 143
+}
+trap on_exit EXIT
+trap on_signal TERM INT
+
+# libpq URL from RayHR's SQLAlchemy URL (postgresql+psycopg://... -> postgresql://...).
+db_url() {
+  local url="${RAYHR_BACKUP_DATABASE_URL:-${RAYHR_DATABASE_URL:-}}"
+  [[ -n "$url" ]] || die "Set RAYHR_BACKUP_DATABASE_URL (or RAYHR_DATABASE_URL)"
+  printf '%s' "${url/+psycopg/}"
+}
+clean_url() { printf '%s' "${1/+psycopg/}"; }
+# Run a libpq tool on URL with the password in PGPASSWORD: on the command line, other
+# local users could read it.
+pgrun() {  # url tool args...
+  local url="$1" tool="$2" pw=""
+  shift 2
+  if [[ "$url" =~ ^(postgres(ql)?://[^:@/]*):([^@/]*)@(.*)$ ]]; then
+    pw="$(printf '%b' "${BASH_REMATCH[3]//%/\\x}")"  # undo %-encoding
+    url="${BASH_REMATCH[1]}@${BASH_REMATCH[4]}"
+  fi
+  PGPASSWORD="${pw:-${PGPASSWORD:-}}" "$tool" --dbname="$url" "$@"
+}
+sql() { pgrun "$1" psql -X -v ON_ERROR_STOP=1 -qtAc "$2"; }
+q() { printf "'%s'" "${1//\'/\'\'}"; }  # SQL string literal
+
+recipient_args() {  # age -r/-R arguments, one per line
+  local file="${RAYHR_BACKUP_AGE_RECIPIENTS_FILE:-}" keys="${RAYHR_BACKUP_AGE_RECIPIENTS:-}" r
+  [[ -z "$file" ]] || printf '%s\n' -R "$file"
+  for r in ${keys//,/ }; do printf '%s\n' -r "$r"; done
+}
+recipient_keys() {  # the public keys themselves, for the manifest
+  local file="${RAYHR_BACKUP_AGE_RECIPIENTS_FILE:-}"
+  { [[ -z "$file" ]] || grep -v -e '^#' -e '^[[:space:]]*$' "$file"
+    tr -s ', ' '\n' <<< "${RAYHR_BACKUP_AGE_RECIPIENTS:-}"; } | sed '/^$/d'
+}
+
+# Runs are recorded in the database being backed up, for monitoring. Never fatal.
+start_run() {  # url kind file
+  RUN_URL="$1"
+  RUN_ID="$(sql "$1" "INSERT INTO backup_runs (kind, status, file_name, host)
+            VALUES ($(q "$2"), 'running', $(q "$3"), $(q "$HOST")) RETURNING id" 2>/dev/null || true)"
+}
+finish_run() {  # status size sha revision detail
+  [[ -n "$RUN_ID" ]] || return 0
+  local id="$RUN_ID"
+  RUN_ID=""
+  sql "$RUN_URL" "UPDATE backup_runs SET status = $(q "$1"), finished_at = now(),
+              size_bytes = NULLIF($(q "$2"), '')::bigint, sha256 = NULLIF($(q "$3"), ''),
+              schema_revision = NULLIF($(q "$4"), ''), detail = NULLIF($(q "$5"), '')
+            WHERE id = $(q "$id")::uuid" >/dev/null 2>&1 || log WARNING "couldn't record the run"
+}
+
+# Exact row counts of every table as a JSON object, in one query.
+COUNTS_SQL="SELECT coalesce(jsonb_object_agg(tablename, (xpath('/row/n/text()', query_to_xml(
+              format('SELECT count(*) AS n FROM public.%I', tablename), false, true, '')))[1]::text::bigint), '{}')
+            FROM pg_tables WHERE schemaname = 'public'"
+# An archive can be read only by the pg_restore of its pg_dump's major version or a newer
+# one, and a pg_restore newer than the server it restores into sends settings that server
+# rejects (transaction_timeout, from 17 on). So the tools mustn't be newer than the server.
+check_tool_version() {  # tool url
+  local tool server
+  tool="$("$1" --version | awk '{print $3}')"
+  tool="${tool%%[!0-9]*}"
+  server="$(sql "$2" "SELECT current_setting('server_version_num')::int / 10000")"
+  [[ -n "$tool" && -n "$server" ]] || die "can't tell the versions of $1 and the database server"
+  ((tool <= server)) \
+    || die "$1 $tool is newer than the database server (PostgreSQL $server); use $1 $server, as the backup image does"
+}
+security_summary() {  # "<tables with forced RLS> <policies> <audit triggers>"
+  sql "$1" "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                     WHERE n.nspname = 'public' AND c.relforcerowsecurity) || ' ' ||
+                   (SELECT count(*) FROM pg_policies WHERE schemaname = 'public') || ' ' ||
+                   (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+                     WHERE c.relname = 'audit_events' AND NOT t.tgisinternal)"
+}
+
+cmd_create() {
+  need pg_dump; need psql; need sha256sum; need jq
+  local url; url="$(db_url)"
+  mkdir -p "$DIR"
+  [[ -z "${RAYHR_BACKUP_AGE_RECIPIENTS_FILE:-}" || -r "$RAYHR_BACKUP_AGE_RECIPIENTS_FILE" ]] \
+    || die "can't read RAYHR_BACKUP_AGE_RECIPIENTS_FILE ($RAYHR_BACKUP_AGE_RECIPIENTS_FILE)"
+  local -a rcpt=()
+  mapfile -t rcpt < <(recipient_args)
+  local stamp ext
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  if ((${#rcpt[@]})); then
+    need age; ext="dump.age"
+  elif [[ "${RAYHR_BACKUP_ALLOW_UNENCRYPTED:-}" == "1" ]]; then
+    log WARNING "writing an UNENCRYPTED backup (RAYHR_BACKUP_ALLOW_UNENCRYPTED=1)"; ext="dump"
+  else
+    die "Set RAYHR_BACKUP_AGE_RECIPIENTS (age public keys): backups hold personal data"
+  fi
+  local name="rayhr-$stamp.$ext" partial="$DIR/.rayhr-$stamp.partial"
+  CLEANUP+=("$partial")
+  start_run "$url" backup "$name"
+  trap 'die "backup failed at line $LINENO"' ERR
+
+  local revision security counts
+  check_tool_version pg_dump "$url"
+  revision="$(sql "$url" "SELECT version_num FROM alembic_version")"
+  security="$(security_summary "$url")"
+  counts="$(sql "$url" "$COUNTS_SQL")"
+  log INFO "dumping $(sql "$url" "SELECT current_database()") at schema $revision"
+  if [[ "$ext" == "dump.age" ]]; then
+    pgrun "$url" pg_dump --enable-row-security --format=custom --compress=6 --no-owner \
+      --no-privileges | age "${rcpt[@]}" -o "$partial"
+  else
+    pgrun "$url" pg_dump --enable-row-security --format=custom --compress=6 --no-owner \
+      --no-privileges --file="$partial"
+  fi
+  [[ -s "$partial" ]] || false
+  mv "$partial" "$DIR/$name"
+  local sha size forced policies triggers
+  sha="$(sha256sum "$DIR/$name" | cut -d' ' -f1)"
+  size="$(stat -c %s "$DIR/$name")"
+  printf '%s  %s\n' "$sha" "$name" > "$DIR/$name.sha256"
+  read -r forced policies triggers <<< "$security"
+  jq -n --arg file "$name" --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --argjson encrypted "$([[ "$ext" == "dump.age" ]] && echo true || echo false)" \
+    --arg sha "$sha" --argjson size "$size" --arg revision "$revision" \
+    --arg server "$(sql "$url" "SHOW server_version" | cut -d' ' -f1)" \
+    --arg pg_dump "$(pg_dump --version | awk '{print $3}')" \
+    --argjson forced "$forced" --argjson policies "$policies" --argjson triggers "$triggers" \
+    --argjson counts "$counts" --arg recipients "$(recipient_keys)" \
+    '{file: $file, created_at: $created, encrypted: $encrypted, sha256: $sha,
+      size_bytes: $size, schema_revision: $revision, server_version: $server,
+      pg_dump: $pg_dump, recipients: ($recipients | split("\n") | map(select(. != ""))),
+      forced_rls_tables: $forced, policies: $policies, audit_triggers: $triggers,
+      row_counts: $counts}' > "$DIR/$name.json"
+  trap - ERR
+  local run="$RUN_ID"
+  finish_run succeeded "$size" "$sha" "$revision" ""
+  log INFO "backup written: $name ($size bytes)"
+
+  if [[ -n "${RAYHR_BACKUP_UPLOAD_CMD:-}" ]]; then
+    if sh -c "$RAYHR_BACKUP_UPLOAD_CMD" rayhr-backup "$DIR/$name" "$DIR/$name.sha256" "$DIR/$name.json"; then
+      log INFO "uploaded $name"
+    else
+      RUN_ID="$run"
+      finish_run failed "$size" "$sha" "$revision" "the upload command failed"
+      die "the upload command failed; the backup is kept in $DIR"
+    fi
+  fi
+  cmd_prune
+}
+
+decrypt_to() {  # backup plain-file
+  if [[ "$1" == *.age ]]; then
+    need age
+    [[ -n "${RAYHR_BACKUP_AGE_IDENTITY_FILE:-}" ]] || die "Set RAYHR_BACKUP_AGE_IDENTITY_FILE to decrypt"
+    age -d -i "$RAYHR_BACKUP_AGE_IDENTITY_FILE" -o "$2" "$1" \
+      || die "can't decrypt $(basename "$1") with RAYHR_BACKUP_AGE_IDENTITY_FILE"
+  else
+    cp "$1" "$2"
+  fi
+}
+
+check_sum() {
+  local file="$1"
+  [[ -f "$file.sha256" ]] || die "no checksum file next to $file"
+  (cd "$(dirname "$file")" && sha256sum --quiet -c "$(basename "$file").sha256") \
+    || die "checksum mismatch: $(basename "$file") is damaged or was changed"
+}
+
+# Extensions belong to a superuser, so the restore leaves them out: each must already be
+# in the target database, or be one this role may create. pg_restore --clean never drops
+# them either.
+restore_into() {  # plain-file url [extra pg_restore args]
+  local plain="$1" url="$2" ext list
+  shift 2
+  check_tool_version pg_restore "$url"
+  while read -r ext; do
+    sql "$url" "CREATE EXTENSION IF NOT EXISTS \"$ext\"" >/dev/null 2>&1 \
+      || die "the target database lacks the $ext extension, which only a superuser can add: run CREATE EXTENSION $ext; in it as a superuser"
+  done < <(pg_restore --list "$plain" | awk '$4 == "EXTENSION" {print $6}')
+  list="$(mktemp)"
+  CLEANUP+=("$list")
+  pg_restore --list "$plain" | grep -v -e ' EXTENSION - ' -e ' COMMENT - EXTENSION ' > "$list"
+  pgrun "$url" pg_restore --use-list="$list" --no-owner --no-privileges --exit-on-error \
+    "$@" "$plain"
+}
+
+is_empty() {  # url label
+  local n
+  n="$(sql "$1" "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" \
+    || die "can't connect to the $2 database"
+  [[ "$n" == "0" ]]
+}
+
+# Drop what a restore check put in the scratch database: everything this role owns in
+# the public schema. Extensions and the schema itself stay. (Not DROP OWNED, which would
+# also revoke this role's privileges on other databases.)
+EMPTY_SQL=$(cat <<'SQL'
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT c.oid::regclass::text AS name,
+                  CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                    WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' WHEN 'c' THEN 'TYPE'
+                    ELSE 'TABLE' END AS kind
+           FROM pg_class c
+           WHERE c.relnamespace = 'public'::regnamespace
+             AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'c')
+             AND pg_get_userbyid(c.relowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                               AND d.objid = c.oid AND d.deptype = 'e')
+           ORDER BY c.relkind = 'S'
+  LOOP
+    EXECUTE format('DROP %s IF EXISTS %s CASCADE', r.kind, r.name);
+  END LOOP;
+  FOR r IN SELECT p.oid::regprocedure::text AS name,
+                  CASE p.prokind WHEN 'a' THEN 'AGGREGATE' ELSE 'ROUTINE' END AS kind
+           FROM pg_proc p
+           WHERE p.pronamespace = 'public'::regnamespace
+             AND pg_get_userbyid(p.proowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
+                               AND d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('DROP %s IF EXISTS %s CASCADE', r.kind, r.name);
+  END LOOP;
+  FOR r IN SELECT t.oid::regtype::text AS name,
+                  CASE t.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END AS kind
+           FROM pg_type t
+           WHERE t.typnamespace = 'public'::regnamespace AND t.typtype IN ('e', 'd', 'r')
+             AND pg_get_userbyid(t.typowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_type'::regclass
+                               AND d.objid = t.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('DROP %s IF EXISTS %s CASCADE', r.kind, r.name);
+  END LOOP;
+END $$
+SQL
+)
+empty_scratch() {
+  sql "$1" "SET client_min_messages = warning; $EMPTY_SQL" >/dev/null && [[ "$(sql "$1" "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" == "0" ]]
+}
+
+latest_backup() {
+  local f; f="$(backups_newest_first | head -n 1)"
+  [[ -n "$f" ]] || die "no backups in $DIR"
+  printf '%s' "$f"
+}
+
+cmd_verify() {
+  need pg_restore; need sha256sum; need jq
+  local file="${1:?usage: rayhr-backup verify FILE|latest [SCRATCH_URL]}"
+  local target="${2:-${RAYHR_BACKUP_VERIFY_URL:-}}" source=""
+  [[ "$file" != "latest" ]] || file="$(latest_backup)"
+  [[ -f "$file" ]] || die "no such file: $file"
+  if [[ -n "$target" ]]; then
+    need psql
+    # Recorded in the live database, so monitoring knows when a restore last worked.
+    if source="$(db_url 2>/dev/null)"; then start_run "$source" verify "$(basename "$file")"; fi
+  fi
+  check_sum "$file"
+  local plain; plain="$(mktemp)"
+  CLEANUP+=("$plain")
+  decrypt_to "$file" "$plain"
+  local entries; entries="$(pg_restore --list "$plain" | grep -c 'TABLE DATA' || true)"
+  ((entries > 0)) || die "$(basename "$file") holds no table data"
+  log INFO "checksum and archive OK: $entries tables"
+  [[ -n "$target" ]] || return 0
+
+  local manifest="$file.json" url
+  [[ -f "$manifest" ]] || die "no manifest next to $file"
+  url="$(clean_url "$target")"
+  is_empty "$url" scratch || die "the scratch database isn't empty; use an empty one"
+  SCRATCH="$url"
+  restore_into "$plain" "$url" || die "restore into the scratch database failed"
+
+  # The restored copy must match the manifest written when the backup was made.
+  local -a problems=()
+  local want got forced policies triggers key value expected
+  want="$(jq -r .schema_revision "$manifest")"
+  got="$(sql "$url" "SELECT version_num FROM alembic_version")"
+  [[ "$want" == "$got" ]] || problems+=("schema $got, expected $want")
+  read -r forced policies triggers <<< "$(security_summary "$url")"
+  for key in forced_rls_tables:"$forced" policies:"$policies" audit_triggers:"$triggers"; do
+    value="${key#*:}"; key="${key%%:*}"
+    expected="$(jq -r ".$key" "$manifest")"
+    [[ "$value" == "$expected" ]] || problems+=("$key $value, expected $expected")
+  done
+  # Every table that had rows must still have them. Counts were read just before the
+  # dump, so they can differ a little; an empty table means rows were lost.
+  local lost
+  lost="$(sql "$url" "WITH want AS (SELECT key AS t, value::bigint AS n
+                                      FROM jsonb_each_text(\$m\$$(jq -c .row_counts "$manifest")\$m\$::jsonb)),
+                           got AS (SELECT key AS t, value::bigint AS n FROM jsonb_each_text(($COUNTS_SQL)))
+                      SELECT string_agg(CASE WHEN got.t IS NULL THEN 'table ' || want.t || ' missing'
+                                        ELSE 'table ' || want.t || ' is empty, expected about '
+                                             || want.n || ' rows' END, '; ' ORDER BY want.t)
+                      FROM want LEFT JOIN got USING (t)
+                      WHERE got.t IS NULL OR (want.n > 0 AND got.n = 0)")"
+  [[ -z "$lost" ]] || problems+=("$lost")
+
+  ((${#problems[@]} == 0)) || die "restore check failed: ${problems[*]}"
+  finish_run succeeded "" "" "$got" "restored and checked"
+  log INFO "restore check passed: schema $got, $forced tables with row security, $policies policies"
+}
+
+cmd_restore() {
+  need pg_restore; need psql; need sha256sum
+  local file="" target="" yes=0 clean=0 a
+  for a in "$@"; do
+    case "$a" in
+      --yes) yes=1 ;; --clean) clean=1 ;;
+      *) if [[ -z "$file" ]]; then file="$a"; else target="$a"; fi ;;
+    esac
+  done
+  [[ -n "$file" && -n "$target" ]] || die "usage: rayhr-backup restore FILE URL --yes [--clean]"
+  [[ "$file" != "latest" ]] || file="$(latest_backup)"
+  [[ -f "$file" ]] || die "no such file: $file"
+  ((yes)) || die "restoring replaces data; add --yes to confirm"
+  check_sum "$file"
+  local url; url="$(clean_url "$target")"
+  local -a extra=()
+  if ! is_empty "$url" target; then
+    ((clean)) || die "the target database isn't empty; add --clean to replace its contents"
+    extra+=(--clean --if-exists)
+  fi
+  local plain; plain="$(mktemp)"
+  CLEANUP+=("$plain")
+  decrypt_to "$file" "$plain"
+  log INFO "restoring $(basename "$file")"
+  restore_into "$plain" "$url" "${extra[@]}" || die "restore failed"
+  log INFO "restored: schema $(sql "$url" "SELECT version_num FROM alembic_version")"
+}
+
+backups_newest_first() {
+  ls -1t "$DIR"/rayhr-*.dump "$DIR"/rayhr-*.dump.age 2>/dev/null || true
+}
+
+cmd_list() {
+  local -a files=()
+  local f
+  mapfile -t files < <(backups_newest_first)
+  for f in "${files[@]}"; do
+    printf '%s\t%s bytes\t%s\n' "$(basename "$f")" "$(stat -c %s "$f")" \
+      "$(jq -r '"schema " + .schema_revision' "$f.json" 2>/dev/null || echo "no manifest")"
+  done
+}
+
+cmd_prune() {
+  [[ "$KEEP_DAYS" =~ ^[0-9]+$ && "$KEEP_MIN" =~ ^[0-9]+$ ]] \
+    || die "RAYHR_BACKUP_KEEP_DAYS and RAYHR_BACKUP_KEEP_MIN must be whole numbers"
+  local -a files=()
+  mapfile -t files < <(backups_newest_first)
+  local i=0 f cutoff
+  cutoff="$(date -u -d "-$KEEP_DAYS days" +%s)"
+  for f in "${files[@]}"; do
+    i=$((i + 1))
+    ((i > KEEP_MIN)) || continue
+    if (($(stat -c %Y "$f") < cutoff)); then
+      rm -f "$f" "$f.sha256" "$f.json"
+      log INFO "pruned $(basename "$f")"
+    fi
+  done
+  find "$DIR" -maxdepth 1 -name '.rayhr-*.partial' -mmin +720 -delete 2>/dev/null || true
+}
+
+cmd_schedule() {
+  local at="${RAYHR_BACKUP_AT:-02:30}" days="${RAYHR_BACKUP_VERIFY_DAYS-7}" now next
+  local self="${BASH_SOURCE[0]}"
+  [[ "$at" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "RAYHR_BACKUP_AT must be HH:MM (UTC)"
+  [[ "$days" =~ ^[1-7]*$ ]] || die "RAYHR_BACKUP_VERIFY_DAYS must be ISO weekday digits, e.g. 7"
+  if [[ -n "${RAYHR_BACKUP_VERIFY_URL:-}" && -n "$days" ]]; then
+    log INFO "daily backups at $at UTC; restore checks on ISO weekdays $days"
+  else
+    log WARNING "daily backups at $at UTC; no restore checks (set RAYHR_BACKUP_VERIFY_URL)"
+  fi
+  while true; do
+    now="$(date -u +%s)"
+    next="$(date -u -d "today $at" +%s)"
+    ((next > now)) || next="$(date -u -d "tomorrow $at" +%s)"
+    sleep $((next - now)) & wait $!
+    # Each run is its own process, so its failure is recorded and cleaned up.
+    "$self" create || log ERROR "scheduled backup failed; next attempt tomorrow"
+    if [[ -n "${RAYHR_BACKUP_VERIFY_URL:-}" && -n "$days" && "$days" == *"$(date -u +%u)"* ]]; then
+      "$self" verify latest || log ERROR "scheduled restore check failed"
+    fi
+  done
+}
+
+case "${1:-}" in
+  create) shift; cmd_create "$@" ;;
+  verify) shift; cmd_verify "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  list) cmd_list ;;
+  prune) cmd_prune ;;
+  schedule) cmd_schedule ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
