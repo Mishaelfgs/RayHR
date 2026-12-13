@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { LogOut, Moon, Settings, ShieldOff, Sun } from "lucide-react";
+import { Download, LogOut, Moon, Settings, ShieldOff, Sun } from "lucide-react";
 
+import { useInstallOffer } from "@/components/install-app";
 import { Avatar } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -33,6 +34,7 @@ function useTheme() {
 export function UserMenu({ user }: { user: CurrentUser }) {
   const logout = useLogout();
   const { dark, toggle } = useTheme();
+  const installer = useInstallOffer();
 
   return (
     <DropdownMenu>
@@ -55,6 +57,12 @@ export function UserMenu({ user }: { user: CurrentUser }) {
         <DropdownMenuItem onSelect={(e) => { e.preventDefault(); toggle(); }}>
           {dark ? <Sun /> : <Moon />} {dark ? "Light theme" : "Dark theme"}
         </DropdownMenuItem>
+        {/* Only when this browser offers to install RayHR, and it isn't installed yet. */}
+        {installer.available && (
+          <DropdownMenuItem onSelect={() => void installer.install()}>
+            <Download /> Install the app
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           // Full reload on purpose: drops all cached data from the previous session.

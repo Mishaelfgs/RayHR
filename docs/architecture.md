@@ -792,6 +792,34 @@ daily by a Compose service built on the official `postgres` image.
     health probes, shared rate limits and migration job are ready for that; the
     manifests aren't written.
 
+## Installable app (Phase 7)
+RayHR is a progressive web app: the same site, installable on phones and computers.
+Installing it stores nothing on the device beyond what a signed-in browser tab already
+keeps, apart from the offline page.
+
+- **Manifest and icons.** `app/manifest.ts` is served at `/manifest.webmanifest`, with
+  192 and 512 pixel icons, a maskable icon for Android and `app/apple-icon.png` for
+  iPhone home screens.
+- **Service worker** (`public/sw.js`, registered in production only).
+  - It caches one file, `/offline.html`, when it installs, and deletes any other cache
+    when it activates.
+  - It handles page navigations only: it fetches them from the network as usual and
+    shows the offline page only when the network fails. It never touches API calls,
+    scripts or images, which the API's `no-store` and Next.js's own headers govern.
+  - It's served with `Cache-Control: no-cache`, so browsers check for a new version on
+    every visit, and a Content-Security-Policy that allows nothing but its own origin.
+- **Install offer.** `components/install-app.tsx` holds the browser's
+  `beforeinstallprompt` offer and shows *Install the app* in the user menu only while
+  there is one. It prompts once per offer. iPhones have no such event, so the runbook
+  and handover note describe Share › *Add to Home Screen*.
+- **Android app links.** `/.well-known/assetlinks.json` is a route handler that reads
+  `RAYHR_ANDROID_PACKAGE` and `RAYHR_ANDROID_CERT_FINGERPRINTS` at request time. It
+  answers 404 unless both are set and valid, so an app built with Bubblewrap can only
+  claim the site when the operator has named its package and signing key.
+- **Reachable without a session.** `proxy.ts` lets the manifest, icons, service worker,
+  offline page and `/.well-known/` through without a session. None of them holds
+  organisation data.
+
 ## Planned evolution
 - **Phase 6 (continued):** approximate vector indexes if libraries grow past exact
   search.

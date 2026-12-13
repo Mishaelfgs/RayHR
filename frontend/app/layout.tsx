@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 
+import { AppInstall } from "@/components/install-app";
 import { Providers } from "@/components/providers";
 
 import "./globals.css";
@@ -9,6 +10,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "RayHR", template: "%s · RayHR" },
   description: "RayHR — Your Intelligent People Operations Partner.",
+  // Added to an iPhone's home screen (Share › Add to Home Screen), it opens full-screen.
+  appleWebApp: { capable: true, title: "RayHR", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
@@ -29,6 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full font-sans">
         <Providers>{children}</Providers>
+        <AppInstall />
       </body>
     </html>
   );

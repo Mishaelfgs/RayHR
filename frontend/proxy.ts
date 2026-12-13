@@ -17,5 +17,10 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|login|set-password|_next/static|_next/image|favicon.ico).*)"],
+  // Besides the sign-in pages, what browsers and phones fetch without a session: the
+  // install manifest, icons, the service worker and its offline page, and Android's
+  // app links file.
+  matcher: [
+    "/((?!api|login|set-password|_next/static|_next/image|favicon.ico|manifest.webmanifest|apple-icon|icons/|sw.js|offline.html|\\.well-known/).*)",
+  ],
 };
