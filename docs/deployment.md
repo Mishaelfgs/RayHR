@@ -62,10 +62,13 @@ are the same, with your own domain.
   emailed; the command line prints them instead.
 
 ## Images
-Pushing a version tag (`v0.26.0`) runs the
+Pushing a version tag (`v0.27.0`) runs the
 [Release workflow](../.github/workflows/release.yml). It publishes
-`ghcr.io/mishaelfgs/rayhr-backend`, `-frontend` and `-backup`, tagged with the version
-and `major.minor`. The tag must match the version in `backend/pyproject.toml` and
+`ghcr.io/<owner>/rayhr-backend`, `-frontend` and `-backup`, tagged with the version
+and `major.minor`, where `<owner>` is the GitHub account or organisation that owns the
+repository, in lower case. Set `RAYHR_IMAGE_PREFIX` to `ghcr.io/<owner>/rayhr` to match.
+If the repository moves to another owner, push the next tag from there and change the
+prefix. The tag must match the version in `backend/pyproject.toml` and
 `frontend/package.json`, or nothing is published.
 
 New GitHub packages are private. Either make the three packages public (Package settings
@@ -86,7 +89,7 @@ and says whether text recognition works.
 ## First deployment
 1. **Get the release** on the server:
    ```bash
-   git clone --branch v0.26.0 https://github.com/Mishaelfgs/RayHR.git rayhr
+   git clone --branch v0.27.0 https://github.com/<owner>/RayHR.git rayhr
    ```
    ```bash
    cd rayhr/infrastructure/deployment
@@ -96,7 +99,7 @@ and says whether text recognition works.
    cp .env.example .env && chmod 600 .env
    ```
    Fill it in:
-   - `RAYHR_VERSION` and `RAYHR_DOMAIN`.
+   - `RAYHR_VERSION`, `RAYHR_IMAGE_PREFIX` (see [Images](#images)) and `RAYHR_DOMAIN`.
    - The secrets. Generate each one with `openssl rand -hex 32`, so it is safe inside
      database URLs: `POSTGRES_SUPERUSER_PASSWORD`, `RAYHR_DB_PASSWORD`,
      `RAYHR_JWT_SECRET` and, for monitoring, `RAYHR_METRICS_TOKEN`.
@@ -182,6 +185,58 @@ and says whether text recognition works.
   [README › Backups](../README.md#backups) applies; run its `docker compose` commands from
   this directory.
 
+## Phone app
+RayHR is an installable web app: no app store is needed.
+- **Android** (Chrome, Edge, Samsung Internet): sign in, then choose *Install the app* in
+  the menu under your name, or the browser's own *Install app* / *Add to Home screen*.
+- **iPhone and iPad** (Safari): Share › *Add to Home Screen*.
+
+It then opens in its own window with the RayHR icon, and it's always the version on the
+server: there's nothing to update on the phone. Its service worker (`public/sw.js`) keeps
+one thing on the device, a page saying there's no connection. HR data is never stored
+there: API responses are sent `Cache-Control: no-store`, and the service worker passes
+every request straight to the network.
+
+**An Android app (APK) for Google Play or for installing directly.** This is optional.
+Google's [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap) wraps the
+deployed site in an Android app (a Trusted Web Activity), which opens it full-screen
+in Chrome. Do this once the site is live on its final domain, on your own computer (not
+the server). The organisation should own the signing key, because whoever holds it
+controls every future update of the app.
+1. Install Bubblewrap (it offers to fetch the Java and Android tools it needs):
+   ```bash
+   npm install -g @bubblewrap/cli
+   ```
+2. Create the project from the live manifest. Choose a package name you own, such as
+   `com.yourcompany.rayhr`, and let it create the signing key:
+   ```bash
+   bubblewrap init --manifest https://hr.example.com/manifest.webmanifest
+   ```
+3. Build it. You get a signed APK to install directly, and an app bundle for Google Play:
+   ```bash
+   bubblewrap build
+   ```
+4. Tell the site about the app, or Android shows it with a browser address bar. Put
+   the package name and the key's SHA-256 fingerprint in `.env`. Bubblewrap prints the
+   fingerprint, and so does `keytool -list -v -keystore android.keystore`. With Google
+   Play, also add the *app signing key* fingerprint from Play Console › Setup › App
+   signing, separated by a comma:
+   ```bash
+   RAYHR_ANDROID_PACKAGE=com.yourcompany.rayhr
+   RAYHR_ANDROID_CERT_FINGERPRINTS=AB:CD:...:EF
+   ```
+   Then restart the web app:
+   ```bash
+   docker compose up -d frontend
+   ```
+   `https://hr.example.com/.well-known/assetlinks.json` should now show them. A value
+   in the wrong format is ignored, and `docker compose logs frontend` says why.
+5. Keep `android.keystore` and its passwords with the backup key, away from the
+   server. Without them you can't publish updates to the same app.
+
+The app is the same site, so web releases reach it at once. Rebuild it only to change
+its name, icon or package.
+
 ## Upgrading
 1. Read the [changelog](CHANGELOG.md) for the versions in between.
 2. Take a backup:
@@ -242,6 +297,8 @@ section), with the release it was taken from.
 - [ ] The host applies security updates (e.g. `unattended-upgrades`), and you upgrade
       RayHR as releases come out.
 - [ ] Monitoring alerts reach a person.
+- [ ] If you publish an Android app: its signing key is kept off the server with the
+      backup key.
 - [ ] Behind a load balancer or CDN: its addresses are in `trusted_proxies` in the
       Caddyfile, so sign-in limits and the audit trail see real client addresses.
 

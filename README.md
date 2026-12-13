@@ -11,8 +11,8 @@ in control of every sensitive decision.
 > assistant with screening summaries and their evaluation suite, knowledge and
 > intelligence (the policy library with cited answers, workforce analytics with traceable
 > insights, and scheduled and exportable reports, including custom ones), and production readiness (user
-> administration, rate limiting, single sign-on, observability, backups and a production
-> deployment).**
+> administration, rate limiting, single sign-on, observability, backups, a production
+> deployment and an installable app).**
 > Features still to come are marked as planned in the table below and in
 > [docs/roadmap.md](docs/roadmap.md); the app never shows sample data in their place.
 
@@ -51,6 +51,7 @@ in control of every sensitive decision.
 | Email delivery: approval requests and decisions, workflow failure alerts and workflow steps set to email are sent over SMTP by the worker, with retries, a delivery log in the Studio, a per-person on/off setting and a test email | ✅ tested against a local SMTP server; needs your SMTP settings to send |
 | Recruitment: requisitions approved in the Approval Centre, vacancies, talent pool, staged candidate pipeline with history and notes; a hire creates the employee record | ✅ tested; job-board publishing is planned |
 | Global search (⌘K), notifications, user menu, dark mode, collapsible and mobile navigation | ✅ |
+| Installable app: installs from the browser on Android, iPhone and desktop, with an offline page that keeps no HR data on the device; Android app links for an app built with Bubblewrap | ✅ checked in a browser (installability, service worker, offline page); the APK itself is built by the owner |
 
 ## Repository layout
 
@@ -76,7 +77,7 @@ frontend/           Next.js 16 (App Router) + TypeScript + Tailwind v4 + shadcn/
 infrastructure/     Dockerfiles, Postgres init script (non-superuser app role),
                     deployment/ (production stack, Caddyfile, smoke test),
                     backup/ (rayhr-backup and its image), observability/ (Prometheus, alerts)
-docs/               architecture, deployment runbook, roadmap, changelog
+docs/               architecture, deployment runbook, handover note, roadmap, changelog
 ```
 
 ## Getting started
@@ -191,9 +192,9 @@ report.
 
 ## Deploying
 [docs/deployment.md](docs/deployment.md) is the runbook: first deployment, upgrades,
-rollback, restoring and a security checklist. In short:
+rollback, restoring, the phone app and a security checklist. In short:
 ```bash
-cd infrastructure/deployment && cp .env.example .env    # fill it in
+cd infrastructure/deployment && cp .env.example .env    # fill it in, including RAYHR_IMAGE_PREFIX
 ```
 ```bash
 docker compose pull && docker compose up -d
@@ -361,5 +362,6 @@ services and keys that are **not needed yet**:
 ## Further reading
 - [Architecture & security model](docs/architecture.md)
 - [Deployment runbook](docs/deployment.md)
+- [Handover note](docs/handover.md): for the organisation taking ownership
 - [Roadmap](docs/roadmap.md)
 - [Changelog](docs/CHANGELOG.md)

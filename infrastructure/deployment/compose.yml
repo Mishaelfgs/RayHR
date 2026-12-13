@@ -30,7 +30,7 @@ x-locked-down: &locked-down
     - /tmp:size=64m
 
 x-backend-image: &backend-image
-  image: ${RAYHR_IMAGE_PREFIX:-ghcr.io/mishaelfgs/rayhr}-backend:${RAYHR_VERSION:?set RAYHR_VERSION in .env}
+  image: ${RAYHR_IMAGE_PREFIX:?set RAYHR_IMAGE_PREFIX in .env}-backend:${RAYHR_VERSION:?set RAYHR_VERSION in .env}
   build:
     context: ../..
     dockerfile: infrastructure/docker/backend.Dockerfile
@@ -92,13 +92,17 @@ services:
 
   frontend:
     <<: *locked-down
-    image: ${RAYHR_IMAGE_PREFIX:-ghcr.io/mishaelfgs/rayhr}-frontend:${RAYHR_VERSION}
+    image: ${RAYHR_IMAGE_PREFIX:?set RAYHR_IMAGE_PREFIX in .env}-frontend:${RAYHR_VERSION}
     build:
       context: ../..
       dockerfile: infrastructure/docker/frontend.Dockerfile
     tmpfs:
       - /tmp:size=64m
       - /app/.next/cache:size=128m,mode=1777
+    environment:
+      # Only for an Android app built from this site (docs/deployment.md › Phone app).
+      RAYHR_ANDROID_PACKAGE: ${RAYHR_ANDROID_PACKAGE:-}
+      RAYHR_ANDROID_CERT_FINGERPRINTS: ${RAYHR_ANDROID_CERT_FINGERPRINTS:-}
     networks: [edge]  # the browser reaches the API through Caddy, never through here
 
   # Applies database migrations, then exits; the API and worker wait for it. Migrations
@@ -201,7 +205,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Not read-only: restore checks decrypt a whole dump into /tmp first.
-    image: ${RAYHR_IMAGE_PREFIX:-ghcr.io/mishaelfgs/rayhr}-backup:${RAYHR_VERSION}
+    image: ${RAYHR_IMAGE_PREFIX:?set RAYHR_IMAGE_PREFIX in .env}-backup:${RAYHR_VERSION}
     build:
       context: ../..
       dockerfile: infrastructure/backup/Dockerfile

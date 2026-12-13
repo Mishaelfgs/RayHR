@@ -2,6 +2,53 @@
 
 All notable changes to RayHR. Dates are ISO-8601.
 
+## [0.27.0] - 2026-12-13 - Installable app and handover
+
+RayHR can now be installed on a phone or computer like an app, an Android app can be
+built from the live site, and the documents are ready for handing RayHR to the
+organisation that will own it.
+
+### Added
+- **Install RayHR from the browser.** A web app manifest (`/manifest.webmanifest`) with
+  the RayHR icons, including a maskable one for Android and an icon for iPhone home
+  screens. Where the browser offers it, *Install the app* appears in the menu under
+  your name; on iPhone, Share › *Add to Home Screen* opens it full screen. It always
+  loads the current version from the server.
+- **Offline page.** A service worker (`/sw.js`) that only steps in when a page can't be
+  reached and shows *You're offline* with a *Try again* link. It stores that one page
+  and nothing else: no HR data, API responses or other pages are kept on the device.
+- **Android app links.** `/.well-known/assetlinks.json` is served when
+  `RAYHR_ANDROID_PACKAGE` and `RAYHR_ANDROID_CERT_FINGERPRINTS` are set, so an Android
+  app built from the site with Bubblewrap opens without a browser bar. Values that
+  aren't a valid package name or SHA-256 fingerprint are logged and nothing is served.
+  The runbook has a new *Phone app* section with the steps.
+- **Handover note** (`docs/handover.md`) for the organisation taking ownership: what
+  RayHR does and doesn't do, the accounts to provide, transferring the repository,
+  going live, phones, looking after it, and a checklist.
+- **Smoke test** checks that the manifest loads without signing in and that the service
+  worker is always checked for updates.
+
+### Changed
+- **Images come from the owner's registry.** `RAYHR_IMAGE_PREFIX` no longer defaults to
+  one GitHub account: set it in `.env` (`ghcr.io/<owner>/rayhr`), and Compose stops
+  with a message if it's missing. The runbook and `.env.example` no longer name an
+  owner, so they stay right after the repository is transferred.
+
+### Security
+- The install files, icons, service worker, offline page and app links file are the only
+  new paths reachable without a session; they hold nothing about the organisation.
+- The service worker is served with `Cache-Control: no-cache` and a policy that lets it
+  load nothing but its own origin. It never intercepts API calls, which stay
+  `no-store`.
+- An Android app's signing key belongs to the organisation that publishes it; the
+  security checklist now says to keep it with the backup key.
+
+### Upgrading
+- If your `.env` doesn't set `RAYHR_IMAGE_PREFIX`, add it before pulling:
+  `ghcr.io/<owner>/rayhr`, where `<owner>` is the account that publishes your images,
+  in lower case. After the repository moves to a new owner, change it once that owner
+  has published a release.
+
 ## [0.26.0] - 2026-12-12 - Phase 6: custom reports
 
 People can now build their own reports from a standard report: keep the columns they

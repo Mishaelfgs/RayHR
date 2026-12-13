@@ -8,7 +8,7 @@
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
 | 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights, reports | ✅ Done: the policy library (ingestion, hybrid search, cited assistant answers, policy versions), workforce analytics with traceable insights, and scheduled and exportable reports, including custom reports people build themselves |
-| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | ✅ Done: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability, backups and a production deployment |
+| 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | ✅ Done: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability, backups, a production deployment and an installable app |
 
 ## Phase 3 progress
 - ✅ **People Management:** create and edit with change history, emergency contacts,
@@ -132,6 +132,10 @@ delivered in Phase 4 as scheduled HR jobs.
   roll back; images published on version tags; an operator command line (preflight,
   first organisation, recovery links); a runbook and a smoke test. CI runs the whole
   stack on every change.
+- ✅ **Installable app:** a web app manifest and icons so RayHR installs from the
+  browser on Android, iPhone and desktop; a service worker that only shows an offline
+  page and keeps no HR data on the device; Android app links for an app built from the
+  site with Bubblewrap; a handover note for the owning organisation.
 - Later: point-in-time recovery (from the database host or WAL archiving), restoring a
   single organisation, object storage for documents, Kubernetes manifests, and
   zero-downtime upgrades across several servers.

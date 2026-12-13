@@ -6,7 +6,8 @@
 #   infrastructure/deployment/smoke-test --insecure https://localhost   # local trial
 #
 # It only reads: health, security headers, that /metrics and the API's internals aren't
-# exposed, and that plain HTTP redirects to HTTPS. Exits non-zero if anything fails.
+# exposed, that the app can be installed, and that plain HTTP redirects to HTTPS. Exits
+# non-zero if anything fails.
 set -euo pipefail
 
 insecure=()
@@ -61,6 +62,11 @@ check "Web app refuses to be framed" has_header x-frame-options DENY
 
 fetch /metrics
 check "Metrics aren't reachable from outside (HTTP $status)" body_lacks "# HELP" rayhr_http
+
+fetch /manifest.webmanifest
+check "App can be installed: the manifest loads without signing in (HTTP $status)" body_has '"name":"RayHR"'
+fetch /sw.js
+check "Service worker loads and is always checked for updates (HTTP $status)" has_header cache-control no-cache
 
 redirect="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' \
   "http://${base#https://}/login" || true)"
