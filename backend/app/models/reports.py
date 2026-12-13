@@ -8,6 +8,11 @@ opens to them.
 
 A schedule runs with its owner's permissions, checked again at every run. Whoever last
 changed a schedule becomes its owner.
+
+A custom report is a saved way of reading one standard report: the columns to keep, rows
+to filter, sorting and grouping (``spec``) and its default parameters. It never reaches
+data its standard report doesn't, because it starts from that report's rows. It's private
+to its owner or shared with everyone who can run the standard report.
 """
 
 import uuid
@@ -34,6 +39,26 @@ from app.database.base import Base, OrganisationScopedMixin, TimestampMixin, UUI
 from app.models._types import str_enum
 from app.models.enums import ReportFormat, ReportFrequency, ReportRunStatus
 from app.models.identity import User
+
+
+class CustomReport(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
+    __tablename__ = "custom_reports"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "name", name="uq_custom_reports_org_name"),
+    )
+
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    report_key: Mapped[str] = mapped_column(String(40), nullable=False,
+                                            comment="The standard report it reads")
+    spec: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict,
+                                       comment="Columns, filters, sorting and grouping")
+    params: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True)
+
+    owner: Mapped[User | None] = relationship(lazy="joined")
 
 
 class ReportSchedule(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixin, Base):
@@ -72,8 +97,12 @@ class ReportSchedule(UUIDPrimaryKeyMixin, OrganisationScopedMixin, TimestampMixi
     last_run_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("report_runs.id", ondelete="SET NULL",
                                        use_alter=True, name="fk_report_schedules_last_run"))
+    custom_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("custom_reports.id"), index=True,
+        comment="A custom report can't be deleted while a schedule runs it")
 
     owner: Mapped[User | None] = relationship(lazy="joined")
+    custom_report: Mapped[CustomReport | None] = relationship(lazy="joined")
 
 
 class ReportRun(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
@@ -111,8 +140,11 @@ class ReportRun(UUIDPrimaryKeyMixin, OrganisationScopedMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False,
                                                  server_default=func.now())
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    custom_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("custom_reports.id", ondelete="SET NULL"), index=True)
 
     requested_by: Mapped[User | None] = relationship(lazy="joined")
+    custom_report: Mapped[CustomReport | None] = relationship(lazy="joined")
     schedule: Mapped[ReportSchedule | None] = relationship(
         lazy="joined", foreign_keys=[schedule_id])
 

@@ -109,6 +109,9 @@ class Context:
     end: date | None = None
     department_id: uuid.UUID | None = None
     include_former: bool = False
+    # Reports that add their own total rows (headcount's "All departments") leave them out
+    # for a custom summary, which works out its own, so nothing is counted twice.
+    total_rows: bool = True
 
 
 @dataclass(frozen=True)
@@ -173,7 +176,7 @@ def _headcount(ctx: Context) -> list[list]:
     for month in sorted(by_month):
         items = sorted(by_month[month])
         out += [[month, d, h, n, x] for d, h, n, x in items]
-        if not ctx.department_id:
+        if not ctx.department_id and ctx.total_rows:
             out.append([month, "All departments", sum(i[1] for i in items),
                         sum(i[2] for i in items), sum(i[3] for i in items)])
     return out

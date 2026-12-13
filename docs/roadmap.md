@@ -7,7 +7,7 @@
 | 3 Core HR | Employee CRUD and lifecycle, positions UI, recruitment, leave & attendance, performance, learning, documents | ✅ Done. Deferred items are listed below |
 | 4 Automation | Workflow models and engine, triggers, approval steps, notifications (email), retries, monitoring, Automation Studio | ✅ Done: engine, triggers, approval steps, retries, monitoring, the Studio, email delivery and scheduled HR jobs |
 | 5 Agentic AI | OpenAI Agents SDK orchestrator, specialist agents, controlled tools, guardrails, autonomy levels, run history, evals | ✅ Done: assistant, specialists, controlled tools, guardrails, autonomy levels, run history, screening summaries and the evaluation suite; works with OpenAI or any OpenAI-compatible provider such as Gemini |
-| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights, reports | ✅ Done: the policy library (ingestion, hybrid search, cited assistant answers, policy versions), workforce analytics with traceable insights, and scheduled and exportable reports |
+| 6 Knowledge & intelligence | Document ingestion, pgvector RAG with citations, policy retrieval, deeper analytics, traceable insights, reports | ✅ Done: the policy library (ingestion, hybrid search, cited assistant answers, policy versions), workforce analytics with traceable insights, and scheduled and exportable reports, including custom reports people build themselves |
 | 7 Production readiness | Security hardening, user/role admin, OIDC SSO, Redis rate limiting, observability, backups, deployment | ✅ Done: user and role administration, Redis rate limiting, security headers, OIDC single sign-on, observability, backups and a production deployment |
 
 ## Phase 3 progress
@@ -104,7 +104,10 @@ delivered in Phase 4 as scheduled HR jobs.
   Preview before running; files kept for 30 days with every download audited; weekly or
   monthly schedules that run with their owner's permissions and send recipients a link,
   never the data. Files never contain formulas.
-- Next: reports people define themselves from the same safe building blocks.
+- ✅ **Custom reports:** built from a standard report by choosing columns, filters,
+  sorting, groupings and totals, with a live preview; private or shared with everyone
+  who can run the standard report; run, scheduled and copied like any report, and
+  never showing more than the report they're built on.
 
 ## Phase 7 detail
 

@@ -7,51 +7,63 @@ import { Checkbox, FormError, FormField } from "@/components/forms/form-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDeleteSchedule, useReportRecipients, useSaveSchedule } from "@/services/queries";
-import type { CurrentUser, ReportDefinition, ReportFrequency, ReportSchedule, ScheduleInput } from "@/types/api";
+import type { CurrentUser, CustomReport, ReportDefinition, ReportFrequency, ReportParams, ReportSchedule, ScheduleInput } from "@/types/api";
 import { WEEKDAYS, describeWhen, hourLabel, ordinal, toInput } from "./labels";
 import { FormatPicker, ReportOptions, cleanParams } from "./options";
 
 /** Either an existing schedule to edit or the starting point for a new one. */
 export type ScheduleTarget = { schedule: ReportSchedule } | { seed: Partial<ScheduleInput> };
 
-export function ScheduleDialog({ target, catalogue, me, onClose }: {
-  target: ScheduleTarget | null; catalogue: ReportDefinition[]; me: CurrentUser; onClose: () => void;
+export function ScheduleDialog({ target, catalogue, customs, me, onClose }: {
+  target: ScheduleTarget | null; catalogue: ReportDefinition[]; customs: CustomReport[]; me: CurrentUser; onClose: () => void;
 }) {
   return (
     <Dialog open={!!target} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-        {target && <ScheduleForm target={target} catalogue={catalogue} me={me} onClose={onClose} />}
+        {target && <ScheduleForm target={target} catalogue={catalogue} customs={customs} me={me} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function initial(target: ScheduleTarget, catalogue: ReportDefinition[], me: CurrentUser): ScheduleInput {
+const CUSTOM = "custom:";
+
+/** A schedule moves with the calendar: fixed dates fall back to the report's usual period. */
+function movable(report: ReportDefinition | undefined, params: ReportParams): ReportParams {
+  const out = { ...params };
+  if (out.period === "custom") { out.period = report?.default_period ?? null; out.start = null; out.end = null; }
+  return out;
+}
+
+function initial(target: ScheduleTarget, catalogue: ReportDefinition[], customs: CustomReport[], me: CurrentUser): ScheduleInput {
   if ("schedule" in target) {
     const s = target.schedule;
     // Paused by RayHR (not by a person): whoever opens it is usually fixing it, so saving resumes it.
     return { ...toInput(s), is_active: s.is_active || !!s.paused_reason };
   }
-  const key = target.seed.report_key ?? catalogue[0]?.key ?? "";
+  const custom = customs.find((c) => c.id === target.seed.custom_report_id);
+  const key = custom?.report_key ?? target.seed.report_key ?? catalogue[0]?.key ?? "";
   const report = catalogue.find((r) => r.key === key);
-  const params = { ...(target.seed.params ?? {}) };
-  if (params.period === "custom") params.period = report?.default_period ?? null;
   return {
-    name: target.seed.name ?? report?.name ?? "", report_key: key, format: target.seed.format ?? "xlsx",
-    params, frequency: "monthly", weekday: 0, day_of_month: 1, hour: 7, recipient_user_ids: [me.id], is_active: true,
+    name: target.seed.name ?? custom?.name ?? report?.name ?? "", report_key: key, format: target.seed.format ?? "xlsx",
+    params: movable(report, target.seed.params ?? custom?.params ?? {}), frequency: "monthly", weekday: 0, day_of_month: 1,
+    hour: 7, recipient_user_ids: [me.id], is_active: true, custom_report_id: custom?.id ?? null,
   };
 }
 
-function ScheduleForm({ target, catalogue, me, onClose }: {
-  target: ScheduleTarget; catalogue: ReportDefinition[]; me: CurrentUser; onClose: () => void;
+function ScheduleForm({ target, catalogue, customs, me, onClose }: {
+  target: ScheduleTarget; catalogue: ReportDefinition[]; customs: CustomReport[]; me: CurrentUser; onClose: () => void;
 }) {
   const editing = "schedule" in target ? target.schedule : null;
-  const [v, setV] = useState<ScheduleInput>(() => initial(target, catalogue, me));
+  const [v, setV] = useState<ScheduleInput>(() => initial(target, catalogue, customs, me));
   const [filter, setFilter] = useState("");
   const report = catalogue.find((r) => r.key === v.report_key);
+  const custom = customs.find((c) => c.id === v.custom_report_id);
+  // A schedule of a custom report someone else keeps private: it can't be re-pointed here, only kept.
+  const hidden = !!v.custom_report_id && !custom ? editing?.custom_report : null;
   const recipients = useReportRecipients(v.report_key || null);
   const save = useSaveSchedule();
   const eligible = useMemo(() => new Set(recipients.data?.map((r) => r.id)), [recipients.data]);
@@ -61,10 +73,16 @@ function ScheduleForm({ target, catalogue, me, onClose }: {
   const timezone = editing?.timezone ?? me.organisation.timezone;
   const shown = recipients.data?.filter((r) => !filter || `${r.name} ${r.email}`.toLowerCase().includes(filter.toLowerCase())) ?? [];
 
-  const setReport = (key: string) => {
+  const setReport = (value: string) => {
+    const nextCustom = value.startsWith(CUSTOM) ? customs.find((c) => c.id === value.slice(CUSTOM.length)) : undefined;
+    const key = nextCustom?.report_key ?? value;
     const next = catalogue.find((r) => r.key === key);
-    const keepName = !v.name || v.name === report?.name;
-    setV({ ...v, report_key: key, params: { period: next?.default_period ?? null }, name: keepName && next ? next.name : v.name });
+    const keepName = !v.name || v.name === (custom?.name ?? report?.name);
+    setV({
+      ...v, report_key: key, custom_report_id: nextCustom?.id ?? null,
+      params: nextCustom ? movable(next, nextCustom.params) : { period: next?.default_period ?? null },
+      name: keepName ? (nextCustom?.name ?? next?.name ?? v.name) : v.name,
+    });
   };
   const toggle = (id: string, on: boolean) =>
     setV({ ...v, recipient_user_ids: on ? [...v.recipient_user_ids, id] : v.recipient_user_ids.filter((x) => x !== id) });
@@ -73,7 +91,8 @@ function ScheduleForm({ target, catalogue, me, onClose }: {
     <form className="grid gap-5" onSubmit={(e) => {
       e.preventDefault();
       if (!report) return;
-      save.mutate({ ...v, id: editing?.id, params: cleanParams(report, v.params), recipient_user_ids: chosen }, { onSuccess: onClose });
+      save.mutate({ ...v, id: editing?.id, params: cleanParams(report, v.params), recipient_user_ids: chosen,
+                    custom_report_id: v.custom_report_id ?? null }, { onSuccess: onClose });
     }}>
       <DialogHeader>
         <DialogTitle>{editing ? `Edit ${editing.name}` : "Schedule a report"}</DialogTitle>
@@ -92,12 +111,34 @@ function ScheduleForm({ target, catalogue, me, onClose }: {
           <Input id="sc-name" required maxLength={120} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
         </FormField>
         <FormField label="Report" htmlFor="sc-report" required>
-          <Select value={v.report_key} onValueChange={setReport}>
+          <Select value={v.custom_report_id ? `${CUSTOM}${v.custom_report_id}` : v.report_key} onValueChange={setReport}>
             <SelectTrigger id="sc-report" className="w-full"><SelectValue placeholder="Choose a report" /></SelectTrigger>
-            <SelectContent>{catalogue.map((r) => <SelectItem key={r.key} value={r.key}>{r.name}</SelectItem>)}</SelectContent>
+            <SelectContent>
+              <SelectGroup>
+                {(customs.length > 0 || hidden) && <SelectLabel>Standard reports</SelectLabel>}
+                {catalogue.map((r) => <SelectItem key={r.key} value={r.key}>{r.name}</SelectItem>)}
+              </SelectGroup>
+              {(customs.length > 0 || hidden) && (
+                <SelectGroup>
+                  <SelectLabel>Custom reports</SelectLabel>
+                  {customs.map((c) => <SelectItem key={c.id} value={`${CUSTOM}${c.id}`}>{c.name}</SelectItem>)}
+                  {hidden && <SelectItem value={`${CUSTOM}${hidden.id}`}>{hidden.name}</SelectItem>}
+                </SelectGroup>
+              )}
+            </SelectContent>
           </Select>
         </FormField>
       </div>
+      {hidden && (
+        <p className="border-warning/50 bg-warning/8 rounded-md border px-3 py-2 text-sm">
+          {hidden.name} isn&apos;t shared with you, so saving this schedule won&apos;t work. Choose another report to keep it running.
+        </p>
+      )}
+      {custom && (
+        <p className="text-muted-foreground -mt-2 text-xs">
+          A custom report built on {custom.report_name.toLowerCase()}. Each run uses the report as it is at the time.
+        </p>
+      )}
       {report && <ReportOptions report={report} params={v.params} onChange={(params) => setV({ ...v, params })} idPrefix="sc" scheduled />}
       <FormatPicker value={v.format} onChange={(format) => setV({ ...v, format })} idPrefix="sc" />
       <div className="grid gap-4 sm:grid-cols-3">

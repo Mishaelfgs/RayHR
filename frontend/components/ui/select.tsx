@@ -8,6 +8,11 @@ import { cn } from "@/lib/utils";
 
 const Select = S.Root;
 const SelectValue = S.Value;
+const SelectGroup = S.Group;
+
+function SelectLabel({ className, ...props }: React.ComponentProps<typeof S.Label>) {
+  return <S.Label className={cn("text-muted-foreground px-2 pt-2 pb-1 text-xs font-medium", className)} {...props} />;
+}
 
 function SelectTrigger({ className, children, ...props }: React.ComponentProps<typeof S.Trigger>) {
   return (
@@ -63,4 +68,4 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
   );
 }
 
-export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };
+export { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue };

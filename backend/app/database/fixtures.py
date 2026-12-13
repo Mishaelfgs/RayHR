@@ -854,6 +854,43 @@ def seed_automation(db, org: Organisation) -> bool:
     return True
 
 
+def seed_custom_reports(db, org: Organisation) -> bool:
+    """Two custom reports the HR manager shares, built on the standard leave balances and
+    employee list reports. Idempotent."""
+    from app.models import CustomReport
+    from app.schemas.reports import CustomReportInput
+    from app.services import reports
+
+    if db.scalar(select(CustomReport.id).where(CustomReport.organisation_id == org.id)
+                 .limit(1)):
+        return False
+    hr = db.scalar(select(User).where(User.organisation_id == org.id,
+                                      User.email.startswith("hr.manager@")))
+    if not hr:
+        return False
+    db.info["org_id"] = org.id
+    actor = Actor(ActorType.USER, hr.id, hr.full_name, org.id)
+    permissions = frozenset(hr.permission_codes)
+    for body in (
+        {"name": "Annual leave still to take",
+         "description": "People with 10 or more days of annual leave left this year, most "
+                        "first. (Development fixture.)",
+         "report_key": "leave_balances", "shared": True,
+         "spec": {"columns": ["employee", "department", "available", "pending"],
+                  "filters": [{"column": "leave_type", "op": "is", "value": ["Annual leave"]},
+                              {"column": "available", "op": "ge", "value": 10}],
+                  "sort": [{"column": "available", "descending": True}]}},
+        {"name": "People per department",
+         "description": "How many people each department has now, largest first. "
+                        "(Development fixture.)",
+         "report_key": "employees", "shared": True,
+         "spec": {"group_by": [{"column": "department"}],
+                  "sort": [{"column": "rows", "descending": True}]}},
+    ):
+        reports.create_custom(db, actor, permissions, CustomReportInput.model_validate(body))
+    return True
+
+
 def main() -> None:
     if get_settings().is_production:
         sys.exit("Refusing to load development fixtures in production.")
@@ -871,6 +908,7 @@ def main() -> None:
                 added = seed_learning(db, org) or added
                 added = seed_documents(db, org) or added
                 added = seed_automation(db, org) or added
+                added = seed_custom_reports(db, org) or added
             print("Added missing fixtures to the existing development data." if added
                   else "Fixtures already present; nothing to do.")
             return
@@ -899,6 +937,7 @@ def main() -> None:
             seed_learning(db, org)
             seed_documents(db, org)
             seed_automation(db, org)
+            seed_custom_reports(db, org)
     pw = "$RAYHR_SEED_PASSWORD" if "RAYHR_SEED_PASSWORD" in os.environ else DEFAULT_PASSWORD
     print("Development fixtures loaded.")
     print("Sign in as admin@northwind.test, hr.manager@, hr.officer@, manager@ or employee@"

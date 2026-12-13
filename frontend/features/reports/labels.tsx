@@ -47,6 +47,7 @@ export function toInput(s: ReportSchedule): ScheduleInput {
     name: s.name, report_key: s.report_key, format: s.format, params: s.params, frequency: s.frequency,
     weekday: s.weekday, day_of_month: s.day_of_month, hour: s.hour,
     recipient_user_ids: s.recipients.map((r) => r.id), is_active: s.is_active,
+    custom_report_id: s.custom_report?.id ?? null,
   };
 }
 

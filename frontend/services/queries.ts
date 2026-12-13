@@ -4,6 +4,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api } from "@/lib/api";
 import type {
+  CustomReport,
+  CustomReportInput,
   ReportDefinition,
   ReportPreview,
   ReportRecipient,
@@ -1455,6 +1457,17 @@ export const useReportCatalogue = (enabled = true) =>
 export const useReportPreview = () =>
   useMutation({ mutationFn: (body: RunInput) => api.post<ReportPreview>("/reports/preview", body) });
 
+/** A preview that follows its inputs, for the report builder; the latest answer wins. */
+export const useLiveReportPreview = (body: RunInput | null) =>
+  useQuery({
+    queryKey: ["reports", "preview", body],
+    queryFn: () => api.post<ReportPreview>("/reports/preview", body),
+    enabled: !!body,
+    retry: false,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+
 export function useRunReport() {
   const qc = useQueryClient();
   return useMutation({
@@ -1463,7 +1476,7 @@ export function useRunReport() {
   });
 }
 
-export const useReportRuns = (filters: { report_key?: string; schedule_id?: string } = {}, enabled = true) =>
+export const useReportRuns = (filters: { report_key?: string; schedule_id?: string; custom_report_id?: string } = {}, enabled = true) =>
   useQuery({
     queryKey: ["reports", "runs", filters],
     queryFn: () => api.get<ReportRun[]>("/reports/runs", { ...filters, limit: 100 }),
@@ -1497,6 +1510,36 @@ export function useDeleteSchedule() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete(`/reports/schedules/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["reports", "schedules"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["reports", "schedules"] });
+      qc.invalidateQueries({ queryKey: ["reports", "custom"] });
+    },
+  });
+}
+
+export const useCustomReports = (enabled = true) =>
+  useQuery({ queryKey: ["reports", "custom"], queryFn: () => api.get<CustomReport[]>("/reports/custom"), enabled });
+
+export const useCustomReport = (id: string | null) =>
+  useQuery({ queryKey: ["reports", "custom", id], queryFn: () => api.get<CustomReport>(`/reports/custom/${id}`), enabled: !!id, retry: false });
+
+export function useSaveCustomReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: CustomReportInput & { id?: string }) =>
+      id ? api.put<CustomReport>(`/reports/custom/${id}`, body) : api.post<CustomReport>("/reports/custom", body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["reports", "custom"] });
+      qc.invalidateQueries({ queryKey: ["reports", "schedules"] });
+    },
+  });
+}
+
+export function useDeleteCustomReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/reports/custom/${id}`),
+    // Runs keep their file but lose the link to the report.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["reports"] }),
   });
 }
